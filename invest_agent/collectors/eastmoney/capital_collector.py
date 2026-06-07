@@ -85,6 +85,10 @@ class CapitalCollector:
         )
         return stats
 
+    def collect_market_north(self) -> int:
+        """仅采集市场级北向（批处理用：全程只采一次，避免逐只重复）。"""
+        return self._collect_north(self._get_client())
+
     def _collect_fund_flow(self, client: EastmoneyClient, code: str) -> int:
         lines = client.fund_flow_daykline(code, lmt=0)
         rows = []

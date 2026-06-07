@@ -59,6 +59,13 @@ class InstrumentRepository:
         stmt = select(Instrument.industry).where(Instrument.industry != "").distinct()
         return [row for row in self.session.scalars(stmt).all() if row]
 
+    def list_all_codes(self, market: str | None = "A") -> list[str]:
+        """全标的 code（默认仅 A 股）；全A批处理的票池来源。"""
+        stmt = select(Instrument.code).distinct()
+        if market:
+            stmt = stmt.where(Instrument.market == market)
+        return [c for c in self.session.scalars(stmt).all() if c]
+
     def industry_counts(self) -> list[tuple[str, int]]:
         """各行业已入库成分股数量（降序）。"""
         from sqlalchemy import func

@@ -105,6 +105,21 @@ class Settings(BaseSettings):
     scheduler_radar_interval_minutes: int = 5        # 刷新间隔（分钟）
     radar_collect_max_items: int = 80                # 单次高频采集舆情上限（缓解接口压力）
 
+    # ---- 全A结构化数据批处理（一键采集全A + 每日增量）----
+    scheduler_full_enabled: bool = False             # 开启后每交易日定时全A增量采集
+    scheduler_full_cron: str = "30 17 * * 1-5"       # 收盘后、舆情(18:00)前
+    batch_price_lookback_days: int = 7               # 日线增量回看天数（幂等覆盖，自愈缺口）
+    batch_market_sleep_seconds: float = 0.3          # akshare/eastmoney 每只限速（见微财务用 crawler_rate_limit_seconds）
+    batch_universe_min: int = 1000                   # 票池少于此值视为不完整 → 采集前刷新全A
+
+    # ---- 技术面日线源：通达信离线 .day（前复权流水线）----
+    tdx_enabled: bool = True                          # True=通达信离线日线源；False=回退 akshare
+    tdx_path: str = "/mnt/c/new_tdx"                  # 通达信安装目录（含 vipdoc / T0002）
+    tdx_cw_dir: str = "/mnt/d/TDXdata/cw"            # cw 专业财务 pkl 缓存目录（对应老 csv_cw）
+    tdx_gbbq_path: str = ""                           # gbbq 文件路径（空=默认 {tdx_path}/T0002/hq_cache/gbbq）
+    tdx_index_list: str = "sh999999,sh000300,sz399001"  # 纳入的指数（tdx 代码，逗号分隔）
+    tdx_store_days: int = 600                         # 每只写入 DailyPrice 的最近交易日窗口数
+
     # ---- 预警 / 盯盘 ----
     scheduler_alert_enabled: bool = False            # 开启后周期评估自选股预警规则
     scheduler_alert_interval_minutes: int = 10       # 预警评估间隔（分钟）
@@ -177,6 +192,17 @@ class Settings(BaseSettings):
     @property
     def technical_indicators_list(self) -> list[str]:
         return [p.strip().lower() for p in self.technical_indicators.split(",") if p.strip()]
+
+    @property
+    def tdx_index_list_list(self) -> list[str]:
+        return [p.strip().lower() for p in self.tdx_index_list.split(",") if p.strip()]
+
+    @property
+    def tdx_gbbq_path_resolved(self) -> str:
+        if self.tdx_gbbq_path:
+            return self.tdx_gbbq_path
+        import os
+        return os.path.join(self.tdx_path, "T0002", "hq_cache", "gbbq")
 
     @property
     def effective_embedding_api_key(self) -> str:

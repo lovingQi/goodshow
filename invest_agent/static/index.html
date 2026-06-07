@@ -464,6 +464,17 @@
         </div>
 
         <div class="card">
+          <h2>一键采集全A · 技术日线（通达信前复权）</h2>
+          <p class="muted xs">遍历全部 A 股 + 指数，重算前复权日线（通达信离线 .day）并落库；依赖你每日在通达信客户端盘后下载。耗时较长，可后台运行。</p>
+          <div class="btns">
+            <button class="ghost" :disabled="full.busy" @click="collectAll()">开始采集全部</button>
+            <button class="ghost" v-if="full.failed>0 && !full.busy" @click="retryFailed()">重采失败项（{{ full.failed }}）</button>
+          </div>
+          <div class="bar" v-show="full.busy"><i :style="{width: full.pct+'%'}"></i></div>
+          <div :class="['status', full.cls]">{{ full.status }}</div>
+        </div>
+
+        <div class="card">
           <h2>研报采集（研报酷 → 向量库，供基本面 RAG）</h2>
           <div class="grid2">
             <div>

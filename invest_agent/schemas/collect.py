@@ -44,3 +44,22 @@ class CollectJobOut(BaseModel):
     current_title: str = ""
     failures: list[dict] = Field(default_factory=list)
     error: str = ""
+
+
+class FullCollectRequest(BaseModel):
+    kinds: list[str] = Field(default_factory=lambda: ["financial", "prices", "capital"])
+    refresh_universe: bool = True    # 采集前刷新全A票池，确保覆盖全市场
+
+
+class FullCollectJobOut(BaseModel):
+    job_id: str
+    status: str                      # running / done / failed
+    phase: str = ""                  # north / collecting / done
+    total: int = 0                   # 计划处理单元数（代码×类目）
+    done: int = 0
+    ok: int = 0
+    failed: int = 0
+    skipped: int = 0
+    current_code: str = ""
+    failures: list[dict] = Field(default_factory=list)
+    error: str = ""

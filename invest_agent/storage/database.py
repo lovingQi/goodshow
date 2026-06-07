@@ -35,6 +35,9 @@ _COLUMN_MIGRATIONS: list[tuple[str, str, str]] = [
     ("report", "is_favorite", "is_favorite BOOLEAN DEFAULT 0"),
     ("report", "tags", "tags VARCHAR(256) DEFAULT ''"),
     ("event_opportunity", "related_chain", "related_chain TEXT DEFAULT ''"),
+    ("daily_price", "adj", "adj FLOAT DEFAULT 1.0"),
+    ("daily_price", "float_shares", "float_shares FLOAT DEFAULT 0.0"),
+    ("daily_price", "float_mktcap", "float_mktcap FLOAT DEFAULT 0.0"),
 ]
 
 

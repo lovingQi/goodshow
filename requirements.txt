@@ -37,6 +37,9 @@ akshare>=1.14
 # 五面数据：技术面指标（MACD/RSI/MA/EMA）
 stockstats>=0.6
 pandas>=2.0
+numpy>=1.24
+# 技术面日线源：通达信离线 .day 前复权流水线（gbbq 股本变迁解密）
+pytdx>=1.72
 
 # 定时调度（每日数据采集与温度分计算）
 apscheduler>=3.10

@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from invest_agent.api.v1.endpoints import (
     alerts,
     collect,
+    collect_batch,
     collect_jianwei,
     documents,
     faces,
@@ -25,6 +26,7 @@ api_router.include_router(health.router, tags=["health"])
 api_router.include_router(documents.router, tags=["documents"])
 api_router.include_router(reports.router, tags=["reports"])
 api_router.include_router(collect.router, tags=["collect"])
+api_router.include_router(collect_batch.router, tags=["collect-batch"])
 api_router.include_router(collect_jianwei.router, tags=["collect-jianwei"])
 api_router.include_router(instruments.router, tags=["instruments"])
 api_router.include_router(industries.router, tags=["industries"])

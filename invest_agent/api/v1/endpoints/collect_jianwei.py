@@ -120,11 +120,11 @@ def collect_company_rank(market: str = "A股", page_size: int = 20) -> dict:
     dependencies=[Depends(verify_api_key)],
 )
 def collect_prices(code: str, days: int | None = None) -> dict:
-    """采集个股日线行情（akshare）。技术面数据源。"""
-    from invest_agent.collectors.akshare.price_collector import PriceCollector
+    """采集个股日线行情（默认通达信离线前复权，可回退 akshare）。技术面数据源。"""
+    from invest_agent.collectors.price_source import get_price_collector
 
     try:
-        stats = PriceCollector().collect(code, days=days)
+        stats = get_price_collector().collect(code, days=days)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"行情采集失败：{exc}") from exc
     return {"code": stats.code, "rows": stats.rows}

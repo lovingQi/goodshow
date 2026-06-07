@@ -76,6 +76,14 @@ def morning_brief_job() -> dict:
     return {"report_id": payload.get("report_id"), "date": payload.get("date")}
 
 
+def full_collect_job() -> dict:
+    """全A结构化数据每日增量采集（基本面/技术/资金）。"""
+    from invest_agent.collectors.batch.full_market import FullMarketCollector
+
+    logger.info("调度任务开始：全A增量采集")
+    return FullMarketCollector().run(refresh_universe=True)
+
+
 def daily_collect_job() -> None:
     """交易日定时任务：采集全网舆情 → 重算温度分 → 提炼事件机会。
 
@@ -162,6 +170,10 @@ def _run_morning() -> None:
     _tracked("morning_brief", morning_brief_job)
 
 
+def _run_full() -> None:
+    _tracked("full_collect", full_collect_job)
+
+
 def start_scheduler(settings: Settings | None = None):
     """按配置启动后台调度；未启用返回 None。"""
     global _scheduler
@@ -171,6 +183,7 @@ def start_scheduler(settings: Settings | None = None):
         or settings.scheduler_radar_enabled
         or settings.scheduler_alert_enabled
         or settings.scheduler_morning_enabled
+        or settings.scheduler_full_enabled
     )
     if not any_enabled:
         logger.info("调度未启用（相关 SCHEDULER_* 开关均为 false），跳过。")
@@ -217,6 +230,13 @@ def start_scheduler(settings: Settings | None = None):
             id="morning_brief", replace_existing=True, max_instances=1, coalesce=True,
         )
         logger.info("调度：morning_brief cron='%s'", settings.scheduler_morning_cron)
+    if settings.scheduler_full_enabled:
+        sched.add_job(
+            _run_full,
+            CronTrigger.from_crontab(settings.scheduler_full_cron, timezone=settings.scheduler_timezone),
+            id="full_collect", replace_existing=True, max_instances=1, coalesce=True,
+        )
+        logger.info("调度：full_collect cron='%s'", settings.scheduler_full_cron)
     sched.start()
     _scheduler = sched
     logger.info("调度已启动 tz=%s", settings.scheduler_timezone)

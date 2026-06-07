@@ -84,6 +84,9 @@ class DailyPrice(Base):
     amount: Mapped[float] = mapped_column(Float, default=0.0)
     change_pct: Mapped[float] = mapped_column(Float, default=0.0)
     turnover: Mapped[float] = mapped_column(Float, default=0.0)
+    adj: Mapped[float] = mapped_column(Float, default=1.0)            # 前复权因子
+    float_shares: Mapped[float] = mapped_column(Float, default=0.0)   # 流通股
+    float_mktcap: Mapped[float] = mapped_column(Float, default=0.0)   # 流通市值
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 

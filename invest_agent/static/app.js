@@ -190,6 +190,7 @@ createApp({
       history: [],
       histFav: false, histTag: "", compareIds: [], compareData: [],
       col: { code: "", market: "A股", maxItems: 200, busy: false, status: "", cls: "", status2: "", cls2: "" },
+      full: { busy: false, jobId: "", status: "", cls: "", pct: 0, total: 0, done: 0, ok: 0, failed: 0, failures: [] },
       yb: { title: "", text: "", industry: "", max: 3, busy: false, status: "", cls: "", pct: 0 },
       brief: { industry: "", tw: "", busy: false, status: "", cls: "" },
       radar: null, radarBusy: false, radarErr: "", radarAuto: true, radarTimer: null,
@@ -409,6 +410,52 @@ createApp({
         setS("err", "失败：" + e.message);
       } finally {
         c.busy = false;
+      }
+    },
+
+    /* ---- 一键采集全A（每日增量） ---- */
+    async collectAll() {
+      const f = this.full;
+      f.busy = true; f.cls = ""; f.status = "发起技术日线采集任务（通达信）…"; f.pct = 0; f.failed = 0; f.failures = [];
+      try {
+        const job = await this.api("/collect/all", { method: "POST", body: JSON.stringify({ kinds: ["prices"] }) });
+        f.jobId = job.job_id;
+        await this._pollFull(job.job_id);
+      } catch (e) {
+        f.cls = "err"; f.status = "失败：" + e.message; f.busy = false;
+      }
+    },
+    async retryFailed() {
+      const f = this.full;
+      if (!f.jobId || f.failed <= 0) return;
+      f.busy = true; f.cls = ""; f.status = "重采失败项…"; f.pct = 0;
+      try {
+        const job = await this.api(`/collect/all/jobs/${f.jobId}/retry`, { method: "POST" });
+        f.jobId = job.job_id;
+        await this._pollFull(job.job_id);
+      } catch (e) {
+        f.cls = "err"; f.status = "失败：" + e.message; f.busy = false;
+      }
+    },
+    async _pollFull(id) {
+      const f = this.full;
+      while (true) {
+        await this.sleep(2000);
+        const j = await this.api(`/collect/all/jobs/${id}`);
+        f.total = j.total; f.done = j.done; f.ok = j.ok; f.failed = j.failed; f.failures = j.failures || [];
+        f.pct = j.total > 0 ? Math.min(100, (j.done / j.total) * 100) : 0;
+        const phaseTxt = j.phase === "north" ? "采集北向…"
+          : j.phase === "index" ? `采集指数 ${j.current_code || ""}…`
+          : (j.phase === "done" ? "" : `进行中 ${j.current_code || ""}`);
+        if (j.status === "running") {
+          f.status = `${phaseTxt}｜完成 ${j.done}/${j.total}（成功 ${j.ok}／跳过 ${j.skipped}／失败 ${j.failed}）`;
+        } else if (j.status === "done") {
+          f.pct = 100; f.cls = j.failed > 0 ? "" : "ok";
+          f.status = `完成：成功 ${j.ok}，跳过 ${j.skipped}，失败 ${j.failed}`;
+          f.busy = false; break;
+        } else {
+          f.cls = "err"; f.status = "失败：" + (j.error || "未知错误"); f.busy = false; break;
+        }
       }
     },
 

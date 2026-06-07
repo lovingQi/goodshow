@@ -44,11 +44,11 @@ class TechnicalFace(FaceModule):
         fresh = bool(rows) and rows[-1].trade_date >= self._last_trading_guess()
         if len(rows) >= 35 and fresh:
             return rows
-        logger.info("技术面：%s 行情缺失/过期，采集 akshare 日线", code)
-        from invest_agent.collectors.akshare.price_collector import PriceCollector
+        logger.info("技术面：%s 行情缺失/过期，采集日线", code)
+        from invest_agent.collectors.price_source import get_price_collector
 
         try:
-            PriceCollector(settings).collect(code)
+            get_price_collector(settings).collect(code)
         except Exception as exc:  # noqa: BLE001
             logger.warning("技术面价格采集失败：%s", exc)
         with session_scope() as session:
