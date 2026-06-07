@@ -22,9 +22,16 @@ class ReportListItem(BaseModel):
     industry: str
     template_type: str
     status: str
+    is_favorite: bool = False
+    tags: str = ""
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ReportPatch(BaseModel):
+    is_favorite: bool | None = None
+    tags: str | None = None
 
 
 class CitationOut(BaseModel):
@@ -42,6 +49,8 @@ class ReportOut(BaseModel):
     status: str
     content: str = ""
     error: str = ""
+    is_favorite: bool = False
+    tags: str = ""
     created_at: datetime
 
     model_config = {"from_attributes": True}

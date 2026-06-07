@@ -14,13 +14,14 @@ from invest_agent.faces.base import FaceTarget
 from invest_agent.logging_config import get_logger
 from invest_agent.report.generator import ReportGenerator
 from invest_agent.report.orchestrator import ReportOrchestrator
-from invest_agent.report.renderer import export_docx
+from invest_agent.report.renderer import export_docx, export_pdf
 from invest_agent.report.template_registry import get_blueprint
 from invest_agent.schemas.report import (
     ReportCreateRequest,
     ReportCreateResponse,
     ReportListItem,
     ReportOut,
+    ReportPatch,
 )
 from invest_agent.schemas.template import ExtendedReportRequest
 from invest_agent.storage.database import session_scope
@@ -30,14 +31,39 @@ logger = get_logger(__name__)
 router = APIRouter()
 
 
+def _write_brief_payload(report_id: int, industry: str, time_window: str, result) -> str:
+    """把行业简报也写成结构化载荷（faces 为空），统一 /reports/{id}/data 接口。"""
+    import datetime as _dt
+
+    payload = {
+        "template_id": "brief",
+        "template_name": "行业简报",
+        "generated_at": _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "target": {"level": "industry", "code": "", "name": industry,
+                   "industry": industry, "market": "A"},
+        "content": result.content,
+        "faces": [],
+        "references": [
+            {"index": c.index, "title": c.title, "publish_time": c.publish_time}
+            for c in result.citations
+        ],
+    }
+    out_dir = PROJECT_ROOT / "reports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    data_path = str(out_dir / f"report_{report_id}.json")
+    Path(data_path).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return data_path
+
+
 def _run_generation(report_id: int, industry: str, time_window: str, template: str) -> None:
     """后台任务：生成报告并回写。"""
     try:
         generator = ReportGenerator()
         result = generator.generate(industry, time_window, template)
+        data_path = _write_brief_payload(report_id, industry, time_window, result)
         with session_scope() as session:
             repo = ReportRepository(session)
-            repo.update(report_id, status="done", content=result.content)
+            repo.update(report_id, status="done", content=result.content, file_path=data_path)
             repo.add_citations(
                 report_id,
                 [
@@ -151,6 +177,23 @@ def get_report(report_id: int, db: Session = Depends(get_db)) -> ReportOut:
     return ReportOut.model_validate(report)
 
 
+@router.patch("/reports/{report_id}", response_model=ReportOut, dependencies=[Depends(verify_api_key)])
+def patch_report(report_id: int, body: ReportPatch, db: Session = Depends(get_db)) -> ReportOut:
+    """更新报告收藏标记 / 标签。"""
+    repo = ReportRepository(db)
+    report = repo.get(report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="报告不存在")
+    fields = {}
+    if body.is_favorite is not None:
+        fields["is_favorite"] = body.is_favorite
+    if body.tags is not None:
+        fields["tags"] = body.tags.strip()
+    repo.update(report_id, **fields)
+    db.commit()
+    return ReportOut.model_validate(repo.get(report_id))
+
+
 @router.get("/reports/{report_id}/export", dependencies=[Depends(verify_api_key)])
 def export_report(report_id: int, format: str = "md", db: Session = Depends(get_db)):
     report = ReportRepository(db).get(report_id)
@@ -170,4 +213,12 @@ def export_report(report_id: int, format: str = "md", db: Session = Depends(get_
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             filename=f"report_{report_id}.docx",
         )
-    raise HTTPException(status_code=400, detail="format 仅支持 md | docx")
+    if format == "pdf":
+        out_dir = PROJECT_ROOT / "reports"
+        out_path = str(out_dir / f"report_{report_id}.pdf")
+        try:
+            export_pdf(report.content, out_path)
+        except ImportError as exc:
+            raise HTTPException(status_code=501, detail=f"PDF 导出依赖未安装：{exc}") from exc
+        return FileResponse(out_path, media_type="application/pdf", filename=f"report_{report_id}.pdf")
+    raise HTTPException(status_code=400, detail="format 仅支持 md | docx | pdf")

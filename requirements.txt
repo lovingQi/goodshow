@@ -45,6 +45,9 @@ croniter>=2.0
 # 见微 syq 舆情公司字段 AES-CBC 解密
 cryptography>=42.0
 
+# 报告导出（PDF：reportlab + 内置 STSong-Light 中文 CID 字体，无需系统 cairo）
+reportlab>=4.0
+
 # 模板 / 重试 / 测试
 jinja2>=3.1
 tenacity>=9.0

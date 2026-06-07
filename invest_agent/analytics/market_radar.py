@@ -79,12 +79,35 @@ def industry_sentiment(news_rows, top_n: int = 12) -> dict[str, Any]:
     }
 
 
+def company_heat(news_rows, top_n: int = 15) -> dict[str, Any]:
+    """公司热度 Top：按舆情中公司提及次数聚合（读取已存舆情，秒开；不调 rank/company 实时接口）。"""
+    mention: Counter = Counter()
+    name_of: dict[str, str] = {}
+    for row in news_rows:
+        blob = _load_tags(row)
+        for c in blob.get("companies") or []:
+            code = (c.get("code") or "").strip()
+            name = (c.get("name") or "").strip()
+            key = code or name
+            if not key:
+                continue
+            mention[key] += 1
+            if name:
+                name_of[key] = name
+    ranked = mention.most_common(top_n)
+    return {
+        "x": [name_of.get(k, k) for k, _ in ranked],
+        "series": [{"name": "提及次数", "data": [v for _, v in ranked]}],
+    }
+
+
 def news_feed(news_rows, limit: int = 40) -> list[dict[str, Any]]:
     """实时舆情流：取最近 limit 条。"""
     out: list[dict[str, Any]] = []
     for row in news_rows[:limit]:
         out.append({
             "title": row.title,
+            "detail": (row.summary or "")[:300],
             "label": row.sentiment_label,
             "value": round(row.sentiment_value or 0.0, 3),
             "source": row.source,
@@ -231,6 +254,8 @@ def build_radar(
             "wordcloud": {"kind": "wordcloud", "title": "舆情热词云", "data": {"words": words}},
             "industry": {"kind": "bar", "title": "行业情绪净值",
                          "data": industry_sentiment(news_rows, top_n=12)},
+            "company_heat": {"kind": "bar", "title": "公司热度 Top（舆情提及）",
+                             "data": company_heat(news_rows, top_n=15)},
             "sectors": {"kind": "bar", "title": "受益板块（事件聚合）",
                         "data": beneficiary_sectors(events, top_n=12)},
             "sunburst": {"kind": "sunburst", "title": "事件→受益股",

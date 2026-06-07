@@ -4,9 +4,9 @@
 编排器据此调度面 Agent 并选用 prompt 生成报告。模板随阶段逐步解锁（enabled）。
 
 解锁策略：
-- 已解锁（enabled）：纯分析型研究模板，输入完全来自五面数据（P1/P2/P3/P4/P8/P9/P13/P14/P15）。
-- 暂未解锁（declared, disabled）：依赖用户私有上下文（持仓/成交流水/期权/纪律）的决策类模板
-  （P5/P6/P7/P10/P11/P12），待补充对应输入通道后再开启。
+- 分析型研究模板：输入完全来自五面数据（P1/P2/P3/P4/P8/P9/P13/P14/P15）。
+- 决策类模板（P5/P6/P7/P10/P11/P12）：依赖用户私有上下文（持仓/备注），已随「我的持仓」
+  通道开启；编排器在合成时注入持仓上下文，无持仓时退化为基于公开数据的检视。
 """
 from __future__ import annotations
 
@@ -62,21 +62,21 @@ _SPECS: list[BlueprintSpec] = [
     ),
     BlueprintSpec(
         "P5", "防剁手冷静剂 (FOMO Killer)", "company",
-        "入场前盈亏比与情绪检视，抑制追高冲动。需结合用户拟入场价位，暂未解锁。",
+        "入场前盈亏比与情绪检视，抑制追高冲动。结合用户持仓/备注上下文。",
         [FACE_TECHNICAL, FACE_CAPITAL, FACE_SENTIMENT],
-        _PB + "P5-防剁手冷静剂 (FOMO Killer).md", False,
+        _PB + "P5-防剁手冷静剂 (FOMO Killer).md", True,
     ),
     BlueprintSpec(
         "P6", "利润守门员 (Profit Keeper)", "company",
-        "持仓止盈/止损与离场纪律检视。需结合用户持仓成本，暂未解锁。",
+        "持仓止盈/止损与离场纪律检视。结合用户持仓成本上下文。",
         [FACE_TECHNICAL, FACE_CAPITAL],
-        _PB + " P6-利润守门员 (Profit Keeper).md", False,
+        _PB + " P6-利润守门员 (Profit Keeper).md", True,
     ),
     BlueprintSpec(
         "P7", "投资组合检查与仓位再平衡", "market",
-        "组合层面的暴露检视与仓位再平衡建议。需接入用户持仓组合，暂未解锁。",
+        "组合层面的暴露检视与仓位再平衡建议。结合用户持仓组合上下文。",
         [],
-        _PB + "P7-投资组合检查与仓位再平衡.md", False,
+        _PB + "P7-投资组合检查与仓位再平衡.md", True,
     ),
     BlueprintSpec(
         "P8", "宏观敏感度压力测试 (Macro Filter)", "company",
@@ -92,21 +92,21 @@ _SPECS: list[BlueprintSpec] = [
     ),
     BlueprintSpec(
         "P10", "期权策略参考", "company",
-        "期权策略构建参考。A 股期权标的有限且需希腊字母数据，暂未解锁。",
+        "期权策略构建参考（结合技术/资金位置与用户持仓上下文）。",
         [FACE_TECHNICAL, FACE_CAPITAL],
-        _PB + "P10-期权策略参考.md", False,
+        _PB + "P10-期权策略参考.md", True,
     ),
     BlueprintSpec(
         "P11", "投资交易复盘", "company",
-        "对历史交易进行复盘归因。需接入用户成交流水，暂未解锁。",
+        "对历史交易进行复盘归因，结合用户持仓/备注上下文。",
         [FACE_TECHNICAL, FACE_CAPITAL],
-        _PB + "P11-投资交易复盘.md", False,
+        _PB + "P11-投资交易复盘.md", True,
     ),
     BlueprintSpec(
         "P12", "投资纪律裁判长 (The Referee)", "company",
-        "以投资纪律检视决策合规性。属元提示词，需用户决策记录，暂未解锁。",
+        "以投资纪律检视决策合规性（元提示词，结合用户持仓/备注上下文）。",
         [],
-        _PB + " P12-投资纪律裁判长 (The Referee).md", False,
+        _PB + " P12-投资纪律裁判长 (The Referee).md", True,
     ),
     BlueprintSpec(
         "P13", "市场扫描与信号提炼 (Market Scanner)", "market",

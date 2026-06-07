@@ -5,12 +5,75 @@ apscheduler 仅在启动调度时惰性导入——未安装/未启用都不影�
 """
 from __future__ import annotations
 
+import json
+from typing import Callable
+
 from invest_agent.config import Settings, get_settings
 from invest_agent.logging_config import get_logger
 
 logger = get_logger(__name__)
 
 _scheduler = None  # type: ignore[var-annotated]
+
+
+def _tracked(job_name: str, fn: Callable[[], dict | None]) -> dict | None:
+    """记录任务执行历史（running→done/failed）；失败按配置发送通知。"""
+    from invest_agent.storage.database import session_scope
+    from invest_agent.storage.repositories_user import TaskRunRepository
+
+    run_id = None
+    try:
+        with session_scope() as session:
+            run_id = TaskRunRepository(session).start(job_name)
+    except Exception as exc:  # noqa: BLE001  历史记录失败不应阻断任务本身
+        logger.warning("任务历史 start 失败 %s：%s", job_name, exc)
+
+    try:
+        stats = fn() or {}
+        if run_id is not None:
+            with session_scope() as session:
+                TaskRunRepository(session).finish(
+                    run_id, "done", stats=json.dumps(stats, ensure_ascii=False)
+                )
+        return stats
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("任务执行失败 %s：%s", job_name, exc)
+        if run_id is not None:
+            try:
+                with session_scope() as session:
+                    TaskRunRepository(session).finish(run_id, "failed", error=str(exc))
+            except Exception:  # noqa: BLE001
+                pass
+        _notify_failure(job_name, str(exc))
+        return None
+
+
+def _notify_failure(job_name: str, error: str) -> None:
+    try:
+        from invest_agent.analytics.notify import notify
+
+        settings = get_settings()
+        channel = "webhook" if settings.alert_webhook_url else "log"
+        notify(channel, {"job": job_name, "status": "failed", "error": error, "level": "warn"})
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("失败通知发送异常：%s", exc)
+
+
+def alert_eval_job() -> dict:
+    """评估自选股预警规则。"""
+    from invest_agent.analytics.alert_engine import evaluate_rules
+
+    logger.info("调度任务开始：预警评估")
+    return evaluate_rules()
+
+
+def morning_brief_job() -> dict:
+    """生成每日盘前速览（含 LLM 综述）。"""
+    from invest_agent.analytics.morning_brief import generate_morning_brief
+
+    logger.info("调度任务开始：盘前速览生成")
+    payload = generate_morning_brief(with_llm=True)
+    return {"report_id": payload.get("report_id"), "date": payload.get("date")}
 
 
 def daily_collect_job() -> None:
@@ -82,12 +145,35 @@ def radar_refresh_job() -> None:
         logger.exception("雷达·事件采集失败：%s", exc)
 
 
+# ---- 调度入口（带任务历史记录的包装）----
+def _run_daily() -> None:
+    _tracked("daily_collect", daily_collect_job)
+
+
+def _run_radar() -> None:
+    _tracked("radar_refresh", radar_refresh_job)
+
+
+def _run_alert() -> None:
+    _tracked("alert_eval", alert_eval_job)
+
+
+def _run_morning() -> None:
+    _tracked("morning_brief", morning_brief_job)
+
+
 def start_scheduler(settings: Settings | None = None):
     """按配置启动后台调度；未启用返回 None。"""
     global _scheduler
     settings = settings or get_settings()
-    if not (settings.scheduler_enabled or settings.scheduler_radar_enabled):
-        logger.info("调度未启用（SCHEDULER_ENABLED / SCHEDULER_RADAR_ENABLED 均为 false），跳过。")
+    any_enabled = (
+        settings.scheduler_enabled
+        or settings.scheduler_radar_enabled
+        or settings.scheduler_alert_enabled
+        or settings.scheduler_morning_enabled
+    )
+    if not any_enabled:
+        logger.info("调度未启用（相关 SCHEDULER_* 开关均为 false），跳过。")
         return None
     if _scheduler is not None:
         return _scheduler
@@ -106,17 +192,31 @@ def start_scheduler(settings: Settings | None = None):
             settings.scheduler_daily_cron, timezone=settings.scheduler_timezone
         )
         sched.add_job(
-            daily_collect_job, trigger, id="daily_collect",
+            _run_daily, trigger, id="daily_collect",
             replace_existing=True, max_instances=1, coalesce=True,
         )
         logger.info("调度：daily_collect cron='%s'", settings.scheduler_daily_cron)
     if settings.scheduler_radar_enabled:
         sched.add_job(
-            radar_refresh_job,
+            _run_radar,
             IntervalTrigger(minutes=settings.scheduler_radar_interval_minutes),
             id="radar_refresh", replace_existing=True, max_instances=1, coalesce=True,
         )
         logger.info("调度：radar_refresh interval=%s 分钟", settings.scheduler_radar_interval_minutes)
+    if settings.scheduler_alert_enabled:
+        sched.add_job(
+            _run_alert,
+            IntervalTrigger(minutes=settings.scheduler_alert_interval_minutes),
+            id="alert_eval", replace_existing=True, max_instances=1, coalesce=True,
+        )
+        logger.info("调度：alert_eval interval=%s 分钟", settings.scheduler_alert_interval_minutes)
+    if settings.scheduler_morning_enabled:
+        sched.add_job(
+            _run_morning,
+            CronTrigger.from_crontab(settings.scheduler_morning_cron, timezone=settings.scheduler_timezone),
+            id="morning_brief", replace_existing=True, max_instances=1, coalesce=True,
+        )
+        logger.info("调度：morning_brief cron='%s'", settings.scheduler_morning_cron)
     sched.start()
     _scheduler = sched
     logger.info("调度已启动 tz=%s", settings.scheduler_timezone)

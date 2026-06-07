@@ -24,3 +24,19 @@ def market_refresh(background: BackgroundTasks) -> dict:
 
     background.add_task(radar_refresh_job)
     return {"status": "accepted"}
+
+
+@router.get("/market/morning-brief", dependencies=[Depends(verify_api_key)])
+def morning_brief() -> dict:
+    """盘前速览（只读聚合，不含 LLM 综述）。"""
+    from invest_agent.analytics.morning_brief import build_morning_brief
+
+    return build_morning_brief()
+
+
+@router.post("/market/morning-brief/generate", dependencies=[Depends(verify_api_key)])
+def morning_brief_generate(with_llm: bool = True) -> dict:
+    """生成盘前速览（含可选 LLM 综述）并落库报告。"""
+    from invest_agent.analytics.morning_brief import generate_morning_brief
+
+    return generate_morning_brief(with_llm=with_llm)

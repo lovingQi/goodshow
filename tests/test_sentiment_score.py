@@ -88,3 +88,39 @@ def test_compute_and_store_layers(temp_db):
         assert repo.latest("company", "600519") is not None
         assert repo.latest("industry", "食品饮料") is not None
         assert repo.latest("industry", "银行") is not None
+
+
+def test_backfill_builds_multi_day_curve(temp_db):
+    """跨 3 天的舆情 → backfill 逐日重建 macro 温度曲线（≥2 个点）。"""
+    from datetime import timedelta
+
+    from invest_agent.storage.database import session_scope
+    from invest_agent.storage.repositories_market import (
+        SentimentNewsRepository,
+        SentimentScoreRepository,
+    )
+
+    today = datetime.now()
+    rows = []
+    for d in range(3):  # 今天 / 昨天 / 前天
+        day = today - timedelta(days=d)
+        day_ms = day.timestamp() * 1000
+        rows.append({
+            "external_id": f"d{d}", "title": "重大合同利好", "industry": "食品饮料",
+            "sentiment_value": 0.6, "publish_time": day.strftime("%Y-%m-%d 12:00"),
+            "tags": json.dumps({
+                "dateNum": day_ms, "industries": ["食品饮料"],
+                "companies": [{"code": "600519", "score": 0.6, "tags": []}],
+            }),
+        })
+    with session_scope() as sess:
+        SentimentNewsRepository(sess).upsert_many(rows)
+
+    summary = SentimentScorer().backfill(days=3)
+    assert summary["days_with_data"] == 3
+    assert summary["news_loaded"] == 3
+
+    with session_scope() as sess:
+        curve = SentimentScoreRepository(sess).curve("macro", "MACRO", limit=10)
+        assert len(curve) >= 2
+        assert len({c.score_date for c in curve}) >= 2

@@ -1,0 +1,25 @@
+# 版本控制 / 缓存
+.git
+.gitignore
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 运行期数据与产物（通过 compose 卷挂载，避免烘进镜像）
+data/
+reports/
+*.db
+*.sqlite
+
+# 机密（运行期由 compose 的 env_file 注入）
+.env
+
+# 文档 / 测试 / 临时
+tests/
+docs/
+*.log
+.venv/
+venv/

@@ -142,6 +142,7 @@ class SentimentCollector:
                 "code": code,
                 "name": c.get("companyName") or "",
                 "score": c.get("score"),
+                "thread": str(c.get("thread") or "")[:600],
                 "tags": [
                     {
                         "tagName": t.get("tagName"),
@@ -155,7 +156,12 @@ class SentimentCollector:
 
     @staticmethod
     def _first_thread(companies: list[dict]) -> str:
-        return ""  # thread 文本较长，暂不入摘要；保留接口
+        """取首条非空详文（thread）作为摘要补充。"""
+        for c in companies:
+            thread = (c.get("thread") or "").strip()
+            if thread:
+                return thread[:500]
+        return ""
 
     @staticmethod
     def _tag_polarity(title_tags: list[dict]) -> float:

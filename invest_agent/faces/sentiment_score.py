@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from invest_agent.config import Settings, get_settings
 from invest_agent.logging_config import get_logger
@@ -112,15 +112,10 @@ class SentimentScorer:
             d["wscore"] = round(d["wscore"], 3)
         return temp, pos, neg, neu, dim_breakdown
 
-    # ---- 计算并落库 ----
-    def compute_and_store(self, window_days: int | None = None) -> dict[str, int]:
-        window_days = window_days or self.settings.sentiment_window_days
-        since = self._since(window_days)
-        now_ms = time.time() * 1000
-
-        with session_scope() as session:
-            news = SentimentNewsRepository(session).query(since=since, limit=5000)
-
+    # ---- 单批舆情 → 三层贡献（纯逻辑，compute_and_store / backfill 共用）----
+    def _score_news(
+        self, news, now_ms: float
+    ) -> tuple[list[_Contribution], dict[str, list[_Contribution]], dict[str, list[_Contribution]]]:
         macro: list[_Contribution] = []
         by_industry: dict[str, list[_Contribution]] = {}
         by_company: dict[str, list[_Contribution]] = {}
@@ -160,12 +155,32 @@ class SentimentScorer:
                     _Contribution(score=float(cscore), weight=cw, dimension=cdim)
                 )
 
-        results: list[TemperatureResult] = []
-        results.append(self._make("macro", "MACRO", macro))
+        return macro, by_industry, by_company
+
+    def _build_results(
+        self,
+        macro: list[_Contribution],
+        by_industry: dict[str, list[_Contribution]],
+        by_company: dict[str, list[_Contribution]],
+    ) -> list[TemperatureResult]:
+        results: list[TemperatureResult] = [self._make("macro", "MACRO", macro)]
         for ind, cs in by_industry.items():
             results.append(self._make("industry", ind, cs))
         for code, cs in by_company.items():
             results.append(self._make("company", code, cs))
+        return results
+
+    # ---- 计算并落库 ----
+    def compute_and_store(self, window_days: int | None = None) -> dict[str, int]:
+        window_days = window_days or self.settings.sentiment_window_days
+        since = self._since(window_days)
+        now_ms = time.time() * 1000
+
+        with session_scope() as session:
+            news = SentimentNewsRepository(session).query(since=since, limit=5000)
+
+        macro, by_industry, by_company = self._score_news(news, now_ms)
+        results = self._build_results(macro, by_industry, by_company)
 
         score_date = datetime.now().strftime("%Y%m%d")
         rows = [r.to_row(score_date) for r in results]
@@ -180,6 +195,52 @@ class SentimentScorer:
             "written": n_written,
         }
         logger.info("情绪温度分计算完成：%s", summary)
+        return summary
+
+    # ---- 历史回填：逐日重建温度曲线 ----
+    def backfill(self, days: int = 30, window_days: int | None = None) -> dict[str, int]:
+        """对过去 days 天逐日重算温度并落库（score_date=当日）。
+
+        以"当日 23:59"为衰减基准，仅纳入 dateNum 落在 [当日-窗口, 当日末] 的舆情，
+        从而让 macro/industry/company 三层温度曲线立即拥有历史序列。
+        """
+        window_days = window_days or self.settings.sentiment_window_days
+        load_since = (datetime.now() - timedelta(days=days + window_days + 1)).strftime("%Y-%m-%d 00:00")
+        with session_scope() as session:
+            news = SentimentNewsRepository(session).query(since=load_since, limit=20000)
+
+        # 预解析每条舆情的时间戳（ms），无法定位时间的条目跳过
+        dated: list[tuple[float, object]] = []
+        for n in news:
+            ms = self._news_ms(self._blob(n), n)
+            if ms is not None:
+                dated.append((ms, n))
+
+        today = datetime.now().date()
+        all_rows: list[dict] = []
+        days_with_data = 0
+        for back in range(days):
+            day = today - timedelta(days=back)
+            score_date = day.strftime("%Y%m%d")
+            end_ms = datetime(day.year, day.month, day.day, 23, 59, 59).timestamp() * 1000
+            start_ms = end_ms - window_days * _DAY_MS
+            window_news = [n for ms, n in dated if start_ms <= ms <= end_ms]
+            if not window_news:
+                continue
+            macro, by_industry, by_company = self._score_news(window_news, end_ms)
+            all_rows.extend(r.to_row(score_date) for r in self._build_results(macro, by_industry, by_company))
+            days_with_data += 1
+
+        with session_scope() as session:
+            written = SentimentScoreRepository(session).upsert_many(all_rows)
+
+        summary = {
+            "days": days,
+            "days_with_data": days_with_data,
+            "news_loaded": len(dated),
+            "written": written,
+        }
+        logger.info("情绪温度分历史回填完成：%s", summary)
         return summary
 
     def _make(self, level: str, key: str, contribs: list[_Contribution]) -> TemperatureResult:
@@ -198,7 +259,20 @@ class SentimentScorer:
             return {}
 
     @staticmethod
-    def _since(window_days: int) -> str:
-        from datetime import timedelta
+    def _news_ms(blob: dict, news_row) -> float | None:
+        """舆情时间戳（ms）：优先 blob.dateNum，回退解析 publish_time。"""
+        dn = blob.get("dateNum")
+        if isinstance(dn, (int, float)) and dn > 0:
+            return float(dn)
+        pt = (getattr(news_row, "publish_time", "") or "").strip()
+        if pt:
+            for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+                try:
+                    return datetime.strptime(pt, fmt).timestamp() * 1000
+                except ValueError:
+                    continue
+        return None
 
+    @staticmethod
+    def _since(window_days: int) -> str:
         return (datetime.now() - timedelta(days=window_days)).strftime("%Y-%m-%d 00:00")

@@ -19,6 +19,9 @@ from invest_agent.retrieval.retriever import Retriever
 
 logger = get_logger(__name__)
 
+# 决策类模板：依赖用户持仓/备注私有上下文
+_DECISION_TEMPLATES = {"P5", "P6", "P7", "P10", "P11", "P12"}
+
 
 @dataclass
 class OrchestrationResult:
@@ -144,10 +147,13 @@ class ReportOrchestrator:
             "- 简体中文，专业术语可保留通用英文（ROE/MACD 等）；引用研报片段处用 [n] 角标；\n"
             "- 不要重复罗列原始数据表，重在分析、归纳与判断；不要给出确定性投资建议。"
         )
+        user_ctx = self._load_user_context(blueprint, target)
+        user_ctx_block = f"# 用户私有上下文\n{user_ctx}\n\n" if user_ctx else ""
         user_prompt = (
             f"# 分析框架（模板：{blueprint.name}）\n{prompt_text}\n\n"
             f"# 待分析标的\n{target.display}（{target.code}），所属行业：{target.industry or '未知'}\n\n"
             f"# 五面结构化数据（Context）\n{faces_digest}\n\n"
+            f"{user_ctx_block}"
             f"请据此输出报告正文（Markdown，从二级标题开始组织，不要再写一级大标题）。"
         )
         try:
@@ -171,6 +177,46 @@ class ReportOrchestrator:
         )
 
     # ---- 辅助 ----
+    @staticmethod
+    def _load_user_context(blueprint: BlueprintSpec, target: FaceTarget) -> str:
+        """决策类模板注入用户持仓/备注私有上下文；非决策类返回空串。"""
+        if blueprint.template_id not in _DECISION_TEMPLATES:
+            return ""
+        from invest_agent.storage.database import session_scope
+        from invest_agent.storage.repositories_user import (
+            UserHoldingRepository,
+            WatchlistRepository,
+        )
+
+        with session_scope() as session:
+            hrepo = UserHoldingRepository(session)
+            if blueprint.scope == "market" or blueprint.template_id == "P7":
+                holdings = hrepo.list()
+                if not holdings:
+                    return "（用户未录入持仓，组合层面分析数据不足，请据此说明。）"
+                lines = ["用户当前持仓组合："]
+                for h in holdings:
+                    lines.append(
+                        f"- {h.name or h.code}（{h.code}）：成本 {h.cost_price}，"
+                        f"数量 {h.shares}，开仓 {h.open_date or '—'}，备注 {h.note or '—'}"
+                    )
+                return "\n".join(lines)
+
+            holding = hrepo.get(target.code) if target.code else None
+            watch = WatchlistRepository(session).get(target.code) if target.code else None
+            wnote = watch.note if watch else ""
+            if holding is None and not wnote:
+                return "（用户未录入该标的持仓/备注，决策检视基于公开数据进行。）"
+            parts: list[str] = []
+            if holding:
+                parts.append(
+                    f"持仓：成本 {holding.cost_price}，数量 {holding.shares}，"
+                    f"开仓 {holding.open_date or '—'}，备注 {holding.note or '—'}"
+                )
+            if wnote:
+                parts.append(f"自选备注：{wnote}")
+            return "\n".join(parts)
+
     def _load_prompt(self, blueprint: BlueprintSpec, target: FaceTarget) -> str:
         if not blueprint.prompt_file:
             return ""

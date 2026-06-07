@@ -5,6 +5,7 @@ import json
 
 from invest_agent.analytics.market_radar import (
     beneficiary_sectors,
+    company_heat,
     event_sunburst,
     hotwords,
     industry_sentiment,
@@ -66,7 +67,7 @@ def test_news_feed_limit_and_shape():
     rows = [_news(title=f"n{i}", label="pos", source="s", time="t") for i in range(50)]
     feed = news_feed(rows, limit=10)
     assert len(feed) == 10
-    assert set(feed[0]) == {"title", "label", "value", "source", "time", "url", "industry"}
+    assert set(feed[0]) == {"title", "detail", "label", "value", "source", "time", "url", "industry"}
 
 
 def test_key_news_importance_priority():
@@ -108,3 +109,16 @@ def test_event_sunburst_structure_and_dedup():
 def test_event_sunburst_skips_empty():
     events = [{"title": "无受益股事件", "related": [], "chain": []}]
     assert event_sunburst(events)["nodes"] == []
+
+
+def test_company_heat_counts_mentions():
+    rows = [
+        _news(companies=[{"code": "600519", "name": "贵州茅台"}, {"code": "300750", "name": "宁德时代"}]),
+        _news(companies=[{"code": "600519", "name": "贵州茅台"}]),
+        _news(companies=[{"code": "", "name": ""}]),  # 无主键跳过
+    ]
+    res = company_heat(rows, top_n=10)
+    data = dict(zip(res["x"], res["series"][0]["data"]))
+    assert data["贵州茅台"] == 2
+    assert data["宁德时代"] == 1
+    assert "" not in data

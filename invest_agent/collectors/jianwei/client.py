@@ -219,3 +219,30 @@ class JianweiDataClient:
         body = {"page_num": page_num, "page_size": page_size, "order": order, "event_id": event_id}
         data = self.post_syq("/recommend/event", body)
         return data if isinstance(data, list) else []
+
+    def get_company_rank(
+        self,
+        market: str = "A股",
+        page_num: int = 1,
+        page_size: int = 20,
+        order: str = "heat",
+    ) -> list[dict[str, Any]]:
+        """公司热度榜（见微 rank/company）。
+
+        注：请求/响应字段尚未抓包实测，执行期需以浏览器抓包校准（见 docs/见微接口契约.md）。
+        当前以 snake_case 通用参数尝试；返回结果数组，异常/空时返回 []。
+        """
+        body = {"market": market, "page_num": page_num, "page_size": page_size, "order": order}
+        try:
+            data = self.post_syq("/rank/company", body)
+        except JianweiDataError as exc:
+            logger.warning("rank/company 请求失败（字段待实测）：%s", exc)
+            return []
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict):
+            for k in ("result", "data", "list", "rank"):
+                v = data.get(k)
+                if isinstance(v, list):
+                    return v
+        return []

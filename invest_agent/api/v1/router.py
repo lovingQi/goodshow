@@ -4,16 +4,20 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from invest_agent.api.v1.endpoints import (
+    alerts,
     collect,
     collect_jianwei,
     documents,
     faces,
     health,
+    holdings,
     industries,
     instruments,
     market,
+    ops,
     reports,
     templates,
+    watchlist,
 )
 
 api_router = APIRouter()
@@ -27,3 +31,7 @@ api_router.include_router(industries.router, tags=["industries"])
 api_router.include_router(faces.router, tags=["faces"])
 api_router.include_router(templates.router, tags=["templates"])
 api_router.include_router(market.router, tags=["market"])
+api_router.include_router(watchlist.router, tags=["watchlist"])
+api_router.include_router(alerts.router, tags=["alerts"])
+api_router.include_router(holdings.router, tags=["holdings"])
+api_router.include_router(ops.router, tags=["ops"])

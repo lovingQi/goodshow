@@ -30,12 +30,39 @@ engine = create_engine(
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
+# 新增列的非破坏式迁移（create_all 不会给已存在表加列）：(表, 列, DDL 片段)
+_COLUMN_MIGRATIONS: list[tuple[str, str, str]] = [
+    ("report", "is_favorite", "is_favorite BOOLEAN DEFAULT 0"),
+    ("report", "tags", "tags VARCHAR(256) DEFAULT ''"),
+    ("event_opportunity", "related_chain", "related_chain TEXT DEFAULT ''"),
+]
+
+
+def _ensure_columns() -> None:
+    """对 SQLite 已存在表补齐新增列（幂等）。"""
+    if not _settings.db_dsn_resolved.startswith("sqlite"):
+        return
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    existing_tables = set(insp.get_table_names())
+    with engine.begin() as conn:
+        for table, column, ddl in _COLUMN_MIGRATIONS:
+            if table not in existing_tables:
+                continue
+            cols = {c["name"] for c in insp.get_columns(table)}
+            if column not in cols:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {ddl}"))
+
+
 def init_db() -> None:
     """建表（幂等）。"""
-    # 导入以把结构化市场数据模型注册到同一 Base.metadata
+    # 导入以把结构化市场数据 / 个人助手模型注册到同一 Base.metadata
     import invest_agent.storage.models_market  # noqa: F401
+    import invest_agent.storage.models_user  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    _ensure_columns()
 
 
 @contextmanager

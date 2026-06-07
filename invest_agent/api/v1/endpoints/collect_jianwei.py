@@ -75,6 +75,15 @@ def recompute_sentiment(window_days: int | None = None) -> dict:
 
 
 @router.post(
+    "/sentiment/backfill",
+    dependencies=[Depends(verify_api_key)],
+)
+def backfill_sentiment(days: int = 30, window_days: int | None = None) -> dict:
+    """历史回填情绪温度曲线（基于已采舆情逐日重算，不重新采集）。"""
+    return SentimentScorer().backfill(days=days, window_days=window_days)
+
+
+@router.post(
     "/collect/jianwei/events",
     dependencies=[Depends(verify_api_key)],
 )
@@ -91,6 +100,22 @@ def extract_events(max_pages: int | None = None) -> dict:
 
 
 @router.post(
+    "/collect/jianwei/company-rank",
+    dependencies=[Depends(verify_api_key)],
+)
+def collect_company_rank(market: str = "A股", page_size: int = 20) -> dict:
+    """公司热度榜（见微 rank/company）。字段待抓包实测，先返回原始结果供校准。"""
+    from invest_agent.collectors.jianwei.client import JianweiDataClient
+
+    cli = JianweiDataClient()
+    try:
+        rows = cli.get_company_rank(market=market, page_size=page_size)
+    finally:
+        cli.close()
+    return {"count": len(rows), "result": rows}
+
+
+@router.post(
     "/collect/prices",
     dependencies=[Depends(verify_api_key)],
 )
@@ -103,6 +128,22 @@ def collect_prices(code: str, days: int | None = None) -> dict:
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"行情采集失败：{exc}") from exc
     return {"code": stats.code, "rows": stats.rows}
+
+
+@router.post(
+    "/collect/instruments/backfill",
+    dependencies=[Depends(verify_api_key)],
+)
+def backfill_instruments(max_industries: int | None = None) -> dict:
+    """补全 A 股 code→行业映射（akshare 东财行业板块）。受益板块/行业情绪/P14 的基础。"""
+    from invest_agent.collectors.akshare.instrument_collector import InstrumentBackfill
+
+    stats = InstrumentBackfill().collect(max_industries=max_industries)
+    return {
+        "industries": stats.industries,
+        "instruments": stats.instruments,
+        "errors": stats.errors,
+    }
 
 
 @router.post(

@@ -22,6 +22,7 @@
            :class="['nav', {active: activeView===v.id}]"
            @click="activeView=v.id">
           <span class="ic" v-html="v.icon"></span>{{ v.label }}
+          <span class="nav-badge" v-if="v.id==='watch' && alerts.unread">{{ alerts.unread }}</span>
         </a>
       </nav>
       <div class="side-foot">
@@ -126,6 +127,28 @@
           </div>
         </div>
 
+        <!-- 今日速览 -->
+        <div class="card brief-card" v-if="morning.data">
+          <div class="brief-head">
+            <h2>今日速览 · {{ morning.data.date }}</h2>
+            <button class="ghost sm" :disabled="morning.busy" @click="generateMorning">{{ morning.busy ? '生成中…' : '生成含综述报告' }}</button>
+          </div>
+          <div class="brief-grid">
+            <div class="brief-kpi">
+              <div class="bk-num" :class="morning.data.macro.temperature>=60?'pos':(morning.data.macro.temperature<=40?'neg':'neu')">{{ morning.data.macro.temperature }}</div>
+              <div class="muted xs">大盘情绪温度</div>
+            </div>
+            <div class="brief-kpi"><div class="bk-num">{{ morning.data.macro.pos }}/{{ morning.data.macro.neg }}/{{ morning.data.macro.neu }}</div><div class="muted xs">正/负/中</div></div>
+            <div class="brief-kpi"><div class="bk-num">{{ (morning.data.watch_events||[]).length }}</div><div class="muted xs">自选股命中事件</div></div>
+            <div class="brief-kpi"><div class="bk-num">{{ (morning.data.watchlist||[]).length }}</div><div class="muted xs">自选股数</div></div>
+          </div>
+          <div class="brief-words" v-if="(morning.data.hotwords||[]).length">
+            <span class="muted xs">热词：</span>
+            <span v-for="(w,i) in morning.data.hotwords.slice(0,12)" :key="i" class="chip">{{ w.name }}</span>
+          </div>
+          <div :class="['status', morning.cls]" v-if="morning.status">{{ morning.status }}</div>
+        </div>
+
         <div v-if="radarErr" class="status err">{{ radarErr }}</div>
         <div v-if="!radar && !radarErr" class="empty">{{ radarBusy ? '加载中…' : '点击「重新载入」获取市场雷达数据。' }}</div>
 
@@ -154,6 +177,7 @@
               <ul class="feed">
                 <li v-for="(n,i) in radar.feed" :key="i" :class="['feed-item', n.label]">
                   <a :href="n.url || '#'" target="_blank" class="ft">{{ n.title }}</a>
+                  <details v-if="n.detail" class="feed-detail"><summary>详文</summary>{{ n.detail }}</details>
                   <div class="fm">
                     <span :class="['pill', n.label]">{{ labelCn(n.label) }}</span>
                     <span class="muted xs" v-if="n.industry">{{ n.industry }}</span>
@@ -189,11 +213,11 @@
                   </div>
                   <div class="tags" v-if="(e.related||[]).length">
                     <span class="muted xs">受益股：</span>
-                    <span v-for="(s,j) in e.related" :key="j" class="chip">{{ s.name || s.code }}</span>
+                    <span v-for="(s,j) in e.related" :key="j" class="chip clickable" title="点击加入自选" @click="addWatchFromEvent(s)">{{ s.name || s.code }} +</span>
                   </div>
                   <div class="tags" v-if="(e.chain||[]).length">
                     <span class="muted xs">产业链：</span>
-                    <span v-for="(s,j) in e.chain" :key="j" class="chip alt">{{ s.name || s.code }}</span>
+                    <span v-for="(s,j) in e.chain" :key="j" class="chip alt clickable" title="点击加入自选" @click="addWatchFromEvent(s)">{{ s.name || s.code }} +</span>
                   </div>
                 </div>
                 <div v-if="!(radar.events||[]).length" class="muted">暂无事件机会</div>
@@ -206,7 +230,132 @@
             <div class="card"><e-chart :spec="radar.charts.sectors" height="320px"></e-chart></div>
             <div class="card"><e-chart :spec="radar.charts.sunburst" height="320px"></e-chart></div>
           </div>
+
+          <!-- 公司热度 -->
+          <div class="card" v-if="radar.charts.company_heat">
+            <e-chart :spec="radar.charts.company_heat" height="300px"></e-chart>
+          </div>
         </template>
+      </section>
+
+      <!-- ================= 自选股 ================= -->
+      <section v-show="activeView==='watch'" class="view">
+        <h1 class="vtitle">自选股</h1>
+        <p class="vsub">自选清单五面快照 · 预警盯盘 · 我的持仓（决策类模板上下文）。</p>
+
+        <!-- 自选清单 -->
+        <div class="card">
+          <div class="wl-head">
+            <h2>自选清单 <span class="muted xs">{{ (wl.overview||[]).length }} 只</span></h2>
+            <div class="wl-add">
+              <input class="in sm" v-model="wl.addCode" placeholder="代码，如 600519" @keyup.enter="addWatch(wl.addCode)" />
+              <button class="ghost sm" @click="addWatch(wl.addCode)">加入自选</button>
+              <button class="ghost sm" :disabled="wl.busy" @click="loadWatch">刷新</button>
+            </div>
+          </div>
+          <div :class="['status', wl.cls]" v-if="wl.status">{{ wl.status }}</div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>标的</th><th>行业</th><th>情绪温度</th><th>主力净流入</th><th>最新价(涨跌%)</th><th>最近事件</th><th></th>
+              </tr></thead>
+              <tbody>
+                <tr v-for="w in wl.overview" :key="w.code">
+                  <td><a class="lnk" @click="openWatchTarget(w.code)">{{ w.name || w.code }}</a><div class="muted xs">{{ w.code }}</div></td>
+                  <td>{{ w.industry || '—' }}</td>
+                  <td><span :class="['temp', w.temperature>=60?'pos':(w.temperature!==null&&w.temperature<=40?'neg':'neu')]">{{ w.temperature!==null ? w.temperature : '—' }}</span></td>
+                  <td :class="w.main_net_inflow>0?'pos':(w.main_net_inflow<0?'neg':'')">{{ w.main_net_inflow!==null ? (w.main_net_inflow/1e8).toFixed(2)+'亿' : '—' }}</td>
+                  <td>{{ w.close!==null ? w.close : '—' }} <span v-if="w.change_pct!==null" :class="w.change_pct>0?'pos':(w.change_pct<0?'neg':'')">({{ w.change_pct }}%)</span></td>
+                  <td class="ev-cell">{{ w.event_title || '—' }}</td>
+                  <td><button class="x" title="移出自选" @click="removeWatch(w.code)">×</button></td>
+                </tr>
+                <tr v-if="!(wl.overview||[]).length"><td colspan="7" class="muted">暂无自选股，可在上方添加或从「市场雷达」事件受益股加入。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 预警 -->
+        <div class="grid2">
+          <div class="card">
+            <h2>预警命中 <span class="muted xs" v-if="alerts.unread">未读 {{ alerts.unread }}</span></h2>
+            <div class="btns">
+              <button class="ghost sm" :disabled="alerts.busy" @click="evaluateAlerts">立即评估</button>
+              <button class="ghost sm" @click="loadAlerts">刷新</button>
+            </div>
+            <div :class="['status', alerts.cls]" v-if="alerts.status">{{ alerts.status }}</div>
+            <ul class="alert-list">
+              <li v-for="a in alerts.items" :key="a.id" :class="['alert-item', a.level, {read: a.is_read}]" @click="readAlert(a.id)">
+                <div class="ai-t">{{ a.title }}</div>
+                <div class="muted xs">{{ a.detail }} · {{ a.triggered_at }}</div>
+              </li>
+              <li v-if="!(alerts.items||[]).length" class="muted">暂无命中（先创建规则并点「立即评估」）</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h2>预警规则</h2>
+            <label>规则类型</label>
+            <select class="in sm" v-model="alerts.form.rule_type">
+              <option value="temp_jump">情绪温度突变</option>
+              <option value="event_hit">命中事件机会</option>
+              <option value="dragon_tiger">登上龙虎榜</option>
+              <option value="main_inflow">主力净流入超阈值</option>
+            </select>
+            <label>作用域</label>
+            <select class="in sm" v-model="alerts.form.scope_type">
+              <option value="watchlist">全部自选股</option>
+              <option value="code">指定代码</option>
+              <option value="industry">指定行业</option>
+              <option value="macro">大盘</option>
+            </select>
+            <template v-if="alerts.form.scope_type==='code' || alerts.form.scope_type==='industry'">
+              <label>作用域键（代码/行业名）</label>
+              <input class="in sm" v-model="alerts.form.scope_key" />
+            </template>
+            <label>通知渠道</label>
+            <select class="in sm" v-model="alerts.form.channel">
+              <option value="log">日志</option>
+              <option value="webhook">Webhook</option>
+            </select>
+            <button class="ghost sm" :disabled="alerts.busy" @click="createRule">创建规则</button>
+            <ul class="rule-list">
+              <li v-for="r in alerts.rules" :key="r.id">
+                <span>{{ r.name }}<span class="tag">{{ r.rule_type }}</span><span class="muted xs">{{ r.scope_type }}{{ r.scope_key?('·'+r.scope_key):'' }}</span></span>
+                <button class="x" @click="deleteRule(r.id)">×</button>
+              </li>
+              <li v-if="!(alerts.rules||[]).length" class="muted">暂无规则</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 我的持仓 -->
+        <div class="card">
+          <h2>我的持仓 <span class="muted xs">决策类模板（P5/P6/P7/P10/P11/P12）会读取此处作为私有上下文</span></h2>
+          <div class="hold-form">
+            <input class="in sm" v-model="holds.form.code" placeholder="代码" />
+            <input class="in sm" v-model="holds.form.name" placeholder="名称(可选)" />
+            <input class="in sm" type="number" v-model.number="holds.form.cost_price" placeholder="成本价" />
+            <input class="in sm" type="number" v-model.number="holds.form.shares" placeholder="数量" />
+            <input class="in sm" v-model="holds.form.open_date" placeholder="开仓日(yyyymmdd)" />
+            <input class="in sm" v-model="holds.form.note" placeholder="备注" />
+            <button class="ghost sm" :disabled="holds.busy" @click="saveHolding">保存</button>
+          </div>
+          <div :class="['status', holds.cls]" v-if="holds.status">{{ holds.status }}</div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th>标的</th><th>成本价</th><th>数量</th><th>开仓日</th><th>备注</th><th></th></tr></thead>
+              <tbody>
+                <tr v-for="h in holds.items" :key="h.code">
+                  <td>{{ h.name || h.code }}<div class="muted xs">{{ h.code }}</div></td>
+                  <td>{{ h.cost_price }}</td><td>{{ h.shares }}</td><td>{{ h.open_date || '—' }}</td><td>{{ h.note || '—' }}</td>
+                  <td><button class="x" @click="removeHolding(h.code)">×</button></td>
+                </tr>
+                <tr v-if="!(holds.items||[]).length"><td colspan="6" class="muted">暂无持仓</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <!-- ================= 报告 ================= -->
@@ -225,6 +374,7 @@
             <div class="dls" v-if="reportId">
               <a class="dl" :href="exportUrl('md')" target="_blank">Markdown</a>
               <a class="dl" :href="exportUrl('docx')" target="_blank">Word</a>
+              <a class="dl" :href="exportUrl('pdf')" target="_blank">PDF</a>
             </div>
           </div>
 
@@ -244,20 +394,41 @@
       <!-- ================= 历史 ================= -->
       <section v-show="activeView==='history'" class="view">
         <h1 class="vtitle">历史报告</h1>
-        <button class="ghost sm" @click="loadHistory">刷新</button>
+        <div class="hist-ctl">
+          <button class="ghost sm" @click="loadHistory">刷新</button>
+          <label class="switch"><input type="checkbox" v-model="histFav" /> 仅看收藏</label>
+          <select class="in sm" v-model="histTag" style="width:auto">
+            <option value="">全部标签</option>
+            <option v-for="t in allTags" :key="t" :value="t">{{ t }}</option>
+          </select>
+          <span class="muted xs" v-if="compareIds.length">已选 {{ compareIds.length }}/2 对比</span>
+          <button class="ghost sm" :disabled="compareIds.length<2" @click="doCompare">对比所选</button>
+        </div>
         <ul class="hist">
-          <li v-for="it in history" :key="it.id" @click="openHistory(it)">
-            <span>
+          <li v-for="it in filteredHistory" :key="it.id">
+            <span class="hist-main" @click="openHistory(it)">
               <b>#{{ it.id }}</b> · {{ it.industry || '(未命名)' }}
               <span class="tag">{{ it.template_type }}</span>
+              <span v-for="t in (it.tags||'').split(',').map(s=>s.trim()).filter(Boolean)" :key="t" class="chip">{{ t }}</span>
             </span>
             <span class="r">
+              <span :class="['star', {on: it.is_favorite}]" title="收藏" @click.stop="toggleFavorite(it)">★</span>
+              <span class="act" title="编辑标签" @click.stop="editTags(it)">🏷</span>
+              <input type="checkbox" :checked="compareIds.includes(it.id)" title="加入对比" @click.stop="toggleCompare(it)" />
               <span :class="['pill', it.status]">{{ statusCn(it.status) }}</span>
               <span class="muted xs">{{ fmtTime(it.created_at) }}</span>
             </span>
           </li>
-          <li v-if="!history.length" class="muted">暂无历史报告</li>
+          <li v-if="!filteredHistory.length" class="muted">暂无符合条件的报告</li>
         </ul>
+
+        <!-- 双份对比 -->
+        <div v-if="compareData.length===2" class="cmp">
+          <div class="cmp-col card" v-for="c in compareData" :key="c.id">
+            <h2>#{{ c.id }} · {{ c.industry }} <span class="tag">{{ c.template_type }}</span></h2>
+            <div class="md" v-html="renderMd(c.content)"></div>
+          </div>
+        </div>
       </section>
 
       <!-- ================= 数据采集 ================= -->
@@ -333,6 +504,26 @@
             {{ brief.busy ? '生成中…' : '生成简报' }}
           </button>
           <div :class="['status', brief.cls]">{{ brief.status }}</div>
+        </div>
+
+        <div class="card">
+          <h2>最近调度任务 <span class="muted xs">（采集/温度/事件/预警/速览的执行历史）</span></h2>
+          <button class="ghost sm" :disabled="ops.busy" @click="loadOps">刷新</button>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th>任务</th><th>状态</th><th>开始</th><th>结束</th><th>结果/错误</th></tr></thead>
+              <tbody>
+                <tr v-for="t in ops.tasks" :key="t.id">
+                  <td>{{ t.job }}</td>
+                  <td><span :class="['pill', t.status==='done'?'done':(t.status==='failed'?'failed':'pending')]">{{ t.status }}</span></td>
+                  <td class="muted xs">{{ t.started_at }}</td>
+                  <td class="muted xs">{{ t.finished_at || '—' }}</td>
+                  <td class="muted xs ev-cell">{{ t.error || JSON.stringify(t.stats) }}</td>
+                </tr>
+                <tr v-if="!(ops.tasks||[]).length"><td colspan="5" class="muted">暂无任务记录（开启调度后产生）</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
     </main>

@@ -162,6 +162,7 @@ const ICONS = {
   history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l3 2"/></svg>',
   collect: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>',
   market: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></svg>',
+  watch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.8 5.9 21.4l1.4-6.8L2.2 9.9l6.9-.8z"/></svg>',
 };
 const FACE_CN = { fundamental: "基本面", event: "题材面", sentiment: "情绪面", capital: "资金面", technical: "技术面" };
 
@@ -173,6 +174,7 @@ createApp({
       views: [
         { id: "workbench", label: "研究台", icon: ICONS.workbench },
         { id: "market", label: "市场雷达", icon: ICONS.market },
+        { id: "watch", label: "自选股", icon: ICONS.watch },
         { id: "report", label: "报告", icon: ICONS.report },
         { id: "history", label: "历史", icon: ICONS.history },
         { id: "collect", label: "数据采集", icon: ICONS.collect },
@@ -186,10 +188,18 @@ createApp({
       quickFace: "fundamental", quickRunning: false, quickStatus: "", quickCls: "", quickResult: null,
       report: null, reportId: null, rtab: "body",
       history: [],
+      histFav: false, histTag: "", compareIds: [], compareData: [],
       col: { code: "", market: "A股", maxItems: 200, busy: false, status: "", cls: "", status2: "", cls2: "" },
       yb: { title: "", text: "", industry: "", max: 3, busy: false, status: "", cls: "", pct: 0 },
       brief: { industry: "", tw: "", busy: false, status: "", cls: "" },
       radar: null, radarBusy: false, radarErr: "", radarAuto: true, radarTimer: null,
+      morning: { data: null, busy: false, status: "", cls: "" },
+      wl: { overview: [], busy: false, addCode: "", status: "", cls: "" },
+      holds: { items: [], busy: false, form: { code: "", name: "", cost_price: null, shares: null, open_date: "", note: "" }, status: "", cls: "" },
+      alerts: { items: [], unread: 0, rules: [], busy: false,
+                form: { name: "", scope_type: "watchlist", scope_key: "", rule_type: "temp_jump", channel: "log" },
+                status: "", cls: "" },
+      ops: { tasks: [], busy: false },
       _codeTimer: null,
     };
   },
@@ -202,13 +212,29 @@ createApp({
       const md = (this.report && this.report.content) || "";
       return window.marked ? marked.parse(md) : md;
     },
+    allTags() {
+      const set = new Set();
+      for (const it of this.history) {
+        (it.tags || "").split(",").map(t => t.trim()).filter(Boolean).forEach(t => set.add(t));
+      }
+      return [...set];
+    },
+    filteredHistory() {
+      return this.history.filter(it => {
+        if (this.histFav && !it.is_favorite) return false;
+        if (this.histTag && !(it.tags || "").split(",").map(t => t.trim()).includes(this.histTag)) return false;
+        return true;
+      });
+    },
   },
   watch: {
     tplForLevel(list) {
       if (!list.find(t => t.template_id === this.selectedTpl)) this.selectedTpl = list[0] ? list[0].template_id : "";
     },
     activeView(v) {
-      if (v === "market" && !this.radar) this.loadRadar();
+      if (v === "market") { if (!this.radar) this.loadRadar(); this.loadMorning(); }
+      if (v === "watch") { this.loadWatch(); this.loadAlerts(); this.loadHoldings(); this.loadRules(); }
+      if (v === "collect") this.loadOps();
     },
   },
   methods: {
@@ -332,6 +358,33 @@ createApp({
       this.activeView = "report"; this.rtab = "body";
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
+    async toggleFavorite(it) {
+      try {
+        const r = await this.api(`/reports/${it.id}`, { method: "PATCH", body: JSON.stringify({ is_favorite: !it.is_favorite }) });
+        it.is_favorite = r.is_favorite;
+      } catch (e) {}
+    },
+    async editTags(it) {
+      const v = window.prompt("标签（逗号分隔）", it.tags || "");
+      if (v === null) return;
+      try {
+        const r = await this.api(`/reports/${it.id}`, { method: "PATCH", body: JSON.stringify({ tags: v }) });
+        it.tags = r.tags;
+      } catch (e) {}
+    },
+    toggleCompare(it) {
+      const i = this.compareIds.indexOf(it.id);
+      if (i >= 0) this.compareIds.splice(i, 1);
+      else { if (this.compareIds.length >= 2) this.compareIds.shift(); this.compareIds.push(it.id); }
+    },
+    renderMd(md) { return window.marked ? marked.parse(md || "") : (md || ""); },
+    async doCompare() {
+      if (this.compareIds.length < 2) return;
+      this.compareData = [];
+      for (const id of this.compareIds) {
+        try { const rep = await this.api(`/reports/${id}`); this.compareData.push(rep); } catch (e) {}
+      }
+    },
 
     /* ---- 采集 ---- */
     async collectOne(kind) {
@@ -449,6 +502,119 @@ createApp({
       }, 5 * 60 * 1000);
     },
     labelCn(l) { return ({ pos: "正面", neg: "负面", neu: "中性" })[l] || l; },
+
+    /* ---- 盘前速览 ---- */
+    async loadMorning() {
+      try { this.morning.data = await this.api("/market/morning-brief"); } catch (e) { this.morning.data = null; }
+    },
+    async generateMorning() {
+      this.morning.busy = true; this.morning.cls = ""; this.morning.status = "生成中（含综述）…";
+      try {
+        const d = await this.api("/market/morning-brief/generate?with_llm=true", { method: "POST" });
+        this.morning.data = d; this.morning.cls = "ok"; this.morning.status = "已生成速览报告 #" + (d.report_id || "");
+        this.loadHistory();
+      } catch (e) { this.morning.cls = "err"; this.morning.status = "失败：" + e.message; }
+      finally { this.morning.busy = false; }
+    },
+
+    /* ---- 自选股 ---- */
+    async loadWatch() {
+      this.wl.busy = true;
+      try { this.wl.overview = await this.api("/watchlist/overview"); } catch (e) { this.wl.overview = []; }
+      finally { this.wl.busy = false; }
+    },
+    async addWatch(code, name = "", industry = "") {
+      code = (code || "").trim();
+      if (!code) { this.wl.cls = "err"; this.wl.status = "请填写代码"; return; }
+      try {
+        await this.api("/watchlist", { method: "POST", body: JSON.stringify({ code, name, industry }) });
+        this.wl.addCode = ""; this.wl.cls = "ok"; this.wl.status = "已加入自选：" + code;
+        this.loadWatch();
+      } catch (e) { this.wl.cls = "err"; this.wl.status = "失败：" + e.message; }
+    },
+    async addWatchFromEvent(s) {
+      if (!s || !s.code) return;
+      await this.addWatch(s.code, s.name || "");
+    },
+    async removeWatch(code) {
+      try { await this.api(`/watchlist/${encodeURIComponent(code)}`, { method: "DELETE" }); this.loadWatch(); }
+      catch (e) { this.wl.cls = "err"; this.wl.status = "失败：" + e.message; }
+    },
+    openWatchTarget(code) {
+      this.target.level = "company"; this.target.code = code; this.activeView = "workbench";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+
+    /* ---- 持仓 ---- */
+    async loadHoldings() {
+      try { this.holds.items = await this.api("/holdings"); } catch (e) { this.holds.items = []; }
+    },
+    async saveHolding() {
+      const f = this.holds.form;
+      if (!f.code.trim()) { this.holds.cls = "err"; this.holds.status = "请填写代码"; return; }
+      this.holds.busy = true;
+      try {
+        await this.api("/holdings", { method: "POST", body: JSON.stringify({
+          code: f.code.trim(), name: f.name.trim(),
+          cost_price: Number(f.cost_price) || 0, shares: Number(f.shares) || 0,
+          open_date: f.open_date.trim(), note: f.note.trim(),
+        }) });
+        this.holds.cls = "ok"; this.holds.status = "已保存：" + f.code;
+        this.holds.form = { code: "", name: "", cost_price: null, shares: null, open_date: "", note: "" };
+        this.loadHoldings();
+      } catch (e) { this.holds.cls = "err"; this.holds.status = "失败：" + e.message; }
+      finally { this.holds.busy = false; }
+    },
+    async removeHolding(code) {
+      try { await this.api(`/holdings/${encodeURIComponent(code)}`, { method: "DELETE" }); this.loadHoldings(); }
+      catch (e) { this.holds.cls = "err"; this.holds.status = "失败：" + e.message; }
+    },
+
+    /* ---- 预警 ---- */
+    async loadAlerts() {
+      try { const d = await this.api("/alerts"); this.alerts.items = d.items || []; this.alerts.unread = d.unread || 0; }
+      catch (e) { this.alerts.items = []; this.alerts.unread = 0; }
+    },
+    async loadRules() {
+      try { this.alerts.rules = await this.api("/alert-rules"); } catch (e) { this.alerts.rules = []; }
+    },
+    async createRule() {
+      const f = this.alerts.form;
+      this.alerts.busy = true;
+      try {
+        await this.api("/alert-rules", { method: "POST", body: JSON.stringify({
+          name: f.name.trim() || f.rule_type, scope_type: f.scope_type, scope_key: f.scope_key.trim(),
+          rule_type: f.rule_type, channel: f.channel, params: {},
+        }) });
+        this.alerts.cls = "ok"; this.alerts.status = "规则已创建";
+        this.loadRules();
+      } catch (e) { this.alerts.cls = "err"; this.alerts.status = "失败：" + e.message; }
+      finally { this.alerts.busy = false; }
+    },
+    async deleteRule(id) {
+      try { await this.api(`/alert-rules/${id}`, { method: "DELETE" }); this.loadRules(); }
+      catch (e) { this.alerts.cls = "err"; this.alerts.status = "失败：" + e.message; }
+    },
+    async evaluateAlerts() {
+      this.alerts.busy = true; this.alerts.cls = ""; this.alerts.status = "评估中…";
+      try {
+        const r = await this.api("/alerts/evaluate", { method: "POST" });
+        this.alerts.cls = "ok"; this.alerts.status = `评估完成：规则 ${r.rules}，新命中 ${r.triggered}`;
+        this.loadAlerts();
+      } catch (e) { this.alerts.cls = "err"; this.alerts.status = "失败：" + e.message; }
+      finally { this.alerts.busy = false; }
+    },
+    async readAlert(id) {
+      try { await this.api(`/alerts/${id}/read`, { method: "POST" }); this.loadAlerts(); }
+      catch (e) {}
+    },
+
+    /* ---- 任务历史 ---- */
+    async loadOps() {
+      this.ops.busy = true;
+      try { this.ops.tasks = await this.api("/ops/tasks?limit=30"); } catch (e) { this.ops.tasks = []; }
+      finally { this.ops.busy = false; }
+    },
   },
-  mounted() { this.loadInit(); this.startRadarTimer(); },
+  mounted() { this.loadInit(); this.startRadarTimer(); this.loadAlerts(); },
 }).mount("#app");

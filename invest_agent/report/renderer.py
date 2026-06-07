@@ -87,6 +87,63 @@ def render_extended_report(
     return "\n".join(lines)
 
 
+def export_pdf(markdown_text: str, dest_path: str) -> str:
+    """把 Markdown 文本导出为 PDF（reportlab + 内置 STSong-Light CID 中文字体，无需系统库）。
+
+    按行映射标题/引用/正文（与 docx 导出同策略），避免引入 cairo 等系统依赖。
+    """
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import cm
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    font_name = "STSong-Light"
+    try:
+        pdfmetrics.registerFont(UnicodeCIDFont(font_name))
+    except Exception:  # noqa: BLE001  注册失败退回默认字体（英文）
+        font_name = "Helvetica"
+
+    base = getSampleStyleSheet()["Normal"]
+    styles = {
+        "h1": ParagraphStyle("h1", parent=base, fontName=font_name, fontSize=18, leading=24, spaceAfter=10),
+        "h2": ParagraphStyle("h2", parent=base, fontName=font_name, fontSize=14, leading=20, spaceBefore=8, spaceAfter=6),
+        "h3": ParagraphStyle("h3", parent=base, fontName=font_name, fontSize=12, leading=18, spaceBefore=6, spaceAfter=4),
+        "q": ParagraphStyle("q", parent=base, fontName=font_name, fontSize=10, leading=16, textColor="#555555", leftIndent=10),
+        "p": ParagraphStyle("p", parent=base, fontName=font_name, fontSize=11, leading=18, spaceAfter=4),
+    }
+
+    def esc(s: str) -> str:
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    flow = []
+    for raw in markdown_text.split("\n"):
+        line = raw.rstrip()
+        if not line:
+            flow.append(Spacer(1, 5))
+        elif line.startswith("### "):
+            flow.append(Paragraph(esc(line[4:]), styles["h3"]))
+        elif line.startswith("## "):
+            flow.append(Paragraph(esc(line[3:]), styles["h2"]))
+        elif line.startswith("# "):
+            flow.append(Paragraph(esc(line[2:]), styles["h1"]))
+        elif line.startswith("> "):
+            flow.append(Paragraph(esc(line[2:]), styles["q"]))
+        elif line.startswith("---"):
+            flow.append(Spacer(1, 8))
+        else:
+            flow.append(Paragraph(esc(line), styles["p"]))
+
+    Path(dest_path).parent.mkdir(parents=True, exist_ok=True)
+    doc = SimpleDocTemplate(
+        dest_path, pagesize=A4,
+        leftMargin=1.6 * cm, rightMargin=1.6 * cm, topMargin=1.6 * cm, bottomMargin=1.6 * cm,
+    )
+    doc.build(flow)
+    return dest_path
+
+
 def export_docx(markdown_text: str, dest_path: str) -> str:
     """把 Markdown 文本简单导出为 .docx（首期：按行映射标题/正文）。"""
     from docx import Document

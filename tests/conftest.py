@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 import invest_agent.storage.database as db
 import invest_agent.storage.models_market  # noqa: F401  注册结构化模型
+import invest_agent.storage.models_user  # noqa: F401  注册个人助手模型
 from invest_agent.storage.models import Base
 
 

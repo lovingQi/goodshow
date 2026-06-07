@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -69,6 +70,8 @@ class Report(Base):
     file_path: Mapped[str] = mapped_column(String(1024), default="")
     content: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str] = mapped_column(Text, default="")
+    is_favorite: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    tags: Mapped[str] = mapped_column(String(256), default="")  # 逗号分隔标签
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     citations: Mapped[list["ReportCitation"]] = relationship(

@@ -105,6 +105,17 @@ class Settings(BaseSettings):
     scheduler_radar_interval_minutes: int = 5        # 刷新间隔（分钟）
     radar_collect_max_items: int = 80                # 单次高频采集舆情上限（缓解接口压力）
 
+    # ---- 预警 / 盯盘 ----
+    scheduler_alert_enabled: bool = False            # 开启后周期评估自选股预警规则
+    scheduler_alert_interval_minutes: int = 10       # 预警评估间隔（分钟）
+    alert_webhook_url: str = ""                       # 命中/失败通知 webhook（channel=webhook 时用）
+    alert_temp_jump_threshold: float = 15.0          # 情绪温度突变阈值（分）
+    alert_main_inflow_threshold: float = 100000000.0  # 主力净流入阈值（元，默认 1 亿）
+
+    # ---- 每日盘前速览 ----
+    scheduler_morning_enabled: bool = False          # 开启后每交易日定时生成盘前速览
+    scheduler_morning_cron: str = "30 8 * * 1-5"     # 交易日 08:30 生成
+
     # ---- 分块 / 检索 ----
     chunk_size: int = 800
     chunk_overlap: int = 120
