@@ -32,6 +32,9 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 def init_db() -> None:
     """建表（幂等）。"""
+    # 导入以把结构化市场数据模型注册到同一 Base.metadata
+    import invest_agent.storage.models_market  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
 
 

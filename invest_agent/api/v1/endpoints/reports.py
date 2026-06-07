@@ -1,6 +1,7 @@
 """报告发起、查询、导出端点。"""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -9,15 +10,19 @@ from sqlalchemy.orm import Session
 
 from invest_agent.api.deps import get_db, verify_api_key
 from invest_agent.config import PROJECT_ROOT
+from invest_agent.faces.base import FaceTarget
 from invest_agent.logging_config import get_logger
 from invest_agent.report.generator import ReportGenerator
+from invest_agent.report.orchestrator import ReportOrchestrator
 from invest_agent.report.renderer import export_docx
+from invest_agent.report.template_registry import get_blueprint
 from invest_agent.schemas.report import (
     ReportCreateRequest,
     ReportCreateResponse,
     ReportListItem,
     ReportOut,
 )
+from invest_agent.schemas.template import ExtendedReportRequest
 from invest_agent.storage.database import session_scope
 from invest_agent.storage.repositories import ReportRepository, UsageRepository
 
@@ -52,6 +57,70 @@ def _run_generation(report_id: int, industry: str, time_window: str, template: s
         logger.exception("报告生成失败：report_id=%d", report_id)
         with session_scope() as session:
             ReportRepository(session).update(report_id, status="failed", error=str(exc))
+
+
+def _run_extended_generation(report_id: int, req_data: dict) -> None:
+    """后台任务：五面体系报告（按模板蓝图编排）。"""
+    try:
+        target = FaceTarget(
+            level=req_data["level"], code=req_data["code"], name=req_data["name"],
+            industry=req_data["industry"], market=req_data["market"],
+        )
+        orchestrator = ReportOrchestrator()
+        result = orchestrator.orchestrate(
+            template_id=req_data["template_id"],
+            target=target,
+            time_window=req_data["time_window"],
+            faces_override=req_data["faces_override"] or None,
+        )
+        out_dir = PROJECT_ROOT / "reports"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        data_path = str(out_dir / f"report_{report_id}.json")
+        Path(data_path).write_text(
+            json.dumps(result.to_payload(), ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        with session_scope() as session:
+            ReportRepository(session).update(
+                report_id, status="done", content=result.content, file_path=data_path
+            )
+            usage_repo = UsageRepository(session)
+            for model, ptok, ctok in result.usage:
+                usage_repo.record(model, ptok, ctok, report_id=report_id)
+        logger.info("扩展报告生成完成：report_id=%d 模板=%s", report_id, req_data["template_id"])
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("扩展报告生成失败：report_id=%d", report_id)
+        with session_scope() as session:
+            ReportRepository(session).update(report_id, status="failed", error=str(exc))
+
+
+@router.post("/reports/extended", response_model=ReportCreateResponse, dependencies=[Depends(verify_api_key)])
+def create_extended_report(req: ExtendedReportRequest, background: BackgroundTasks) -> ReportCreateResponse:
+    """按模板蓝图（P1…）编排五面，生成个股/行业报告。"""
+    blueprint = get_blueprint(req.template_id)
+    if blueprint is None:
+        raise HTTPException(status_code=404, detail=f"未知或未启用的模板蓝图：{req.template_id}")
+    display = req.name or req.code or req.industry
+    with session_scope() as session:
+        report = ReportRepository(session).create(
+            template_type=req.template_id,
+            industry=display,
+            time_window=req.time_window,
+            status="pending",
+        )
+        report_id = report.id
+    background.add_task(_run_extended_generation, report_id, req.model_dump())
+    return ReportCreateResponse(report_id=report_id, status="pending")
+
+
+@router.get("/reports/{report_id}/data", dependencies=[Depends(verify_api_key)])
+def get_report_data(report_id: int, db: Session = Depends(get_db)) -> dict:
+    """扩展报告的结构化载荷（含五面图表），供前端可视化。"""
+    report = ReportRepository(db).get(report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="报告不存在")
+    if not report.file_path or not Path(report.file_path).exists():
+        raise HTTPException(status_code=404, detail="该报告无结构化数据（可能为旧版行业简报）")
+    return json.loads(Path(report.file_path).read_text(encoding="utf-8"))
 
 
 @router.post("/reports", response_model=ReportCreateResponse, dependencies=[Depends(verify_api_key)])

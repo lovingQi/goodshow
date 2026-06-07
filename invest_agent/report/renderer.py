@@ -1,6 +1,7 @@
 """报告渲染与导出：组装 Markdown，并支持导出为 .docx。"""
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
 from invest_agent.report.citation import Citation
@@ -32,6 +33,57 @@ def render_markdown(
             )
         lines.append("")
     lines.append("> 本报告由系统自动生成，为高质量初稿，须经人工三级审核。")
+    return "\n".join(lines)
+
+
+def render_extended_report(
+    blueprint_name: str,
+    target_display: str,
+    target_code: str,
+    body: str,
+    face_results: list,
+    references: list[dict],
+    time_window: str = "",
+) -> str:
+    """五面体系报告：LLM 综合正文 + 各面附录（小结/关键指标/图表名）+ 参考资料。
+
+    face_results: list[FaceResult]（含 to_dict）。references: 已编号的引用列表。
+    """
+    header = f"{target_display}"
+    if target_code:
+        header += f"（{target_code}）"
+    lines: list[str] = [f"# {header} · {blueprint_name}", ""]
+    lines.append(f"> 生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}")
+    if time_window:
+        lines.append(f"> 时间范围：{time_window}")
+    lines.append("")
+    lines.append(body.strip())
+    lines.append("")
+    lines.append("---")
+    lines.append("## 五面数据附录")
+    lines.append("")
+    for fr in face_results:
+        d = fr.to_dict() if hasattr(fr, "to_dict") else fr
+        status = d.get("status")
+        flag = "" if status == "ok" else f"（{status}）"
+        lines.append(f"### {d.get('title')}{flag}")
+        lines.append("")
+        summary = (d.get("summary") or "").strip()
+        if summary:
+            lines.append(summary)
+            lines.append("")
+        charts = d.get("charts") or []
+        if charts:
+            chart_names = "、".join(c.get("title", "") for c in charts)
+            lines.append(f"*图表：{chart_names}*")
+            lines.append("")
+    if references:
+        lines.append("## 参考资料")
+        lines.append("")
+        for r in references:
+            lines.append(f"[{r.get('index')}] {r.get('title')}（{r.get('publish_time', '时间未知')}）")
+        lines.append("")
+    lines.append("> 本报告由系统自动生成，融合见微五面数据，为高质量初稿，须经人工审核，不构成投资建议。")
     return "\n".join(lines)
 
 

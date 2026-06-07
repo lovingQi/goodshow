@@ -1,0 +1,338 @@
+/* 五面投研工作台 —— Vue3(global) + ECharts，单页、同源、无构建。 */
+const { createApp } = Vue;
+const API = "/api/v1";
+
+/* ---------- ECharts 配置构造 ---------- */
+const PALETTE = ["#2f6bff", "#16a34a", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899", "#84cc16"];
+function buildOption(spec) {
+  const kind = spec.kind, d = spec.data || {};
+  const titleCfg = { text: spec.title, left: "center", top: 4,
+    textStyle: { fontSize: 13, fontWeight: 600, color: "#374151" } };
+
+  if (kind === "pie") {
+    return {
+      color: PALETTE, title: titleCfg,
+      tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)" },
+      legend: { bottom: 0, type: "scroll", textStyle: { fontSize: 11 } },
+      series: [{
+        type: "pie", radius: ["42%", "66%"], center: ["50%", "52%"],
+        avoidLabelOverlap: true, label: { fontSize: 11, formatter: "{b}\n{d}%" },
+        data: (d.series || []).map(s => ({ name: s.name, value: s.value })),
+      }],
+    };
+  }
+  if (kind === "gauge") {
+    const v = d.value ?? 0;
+    const col = v >= 60 ? "#16a34a" : (v <= 40 ? "#ef4444" : "#f59e0b");
+    return {
+      title: titleCfg,
+      series: [{
+        type: "gauge", min: d.min ?? 0, max: d.max ?? 100, radius: "82%", center: ["50%", "58%"],
+        progress: { show: true, width: 12, itemStyle: { color: col } },
+        axisLine: { lineStyle: { width: 12 } },
+        axisLabel: { fontSize: 9, distance: 14 }, pointer: { width: 5 },
+        detail: { valueAnimation: true, formatter: "{value}", fontSize: 24, color: col, offsetCenter: [0, "72%"] },
+        data: [{ value: Math.round(v * 10) / 10 }],
+      }],
+    };
+  }
+  // bar / line
+  const rotate = (d.x && d.x.length > 8) ? 32 : 0;
+  const series = (d.series || []).map(s => ({
+    name: s.name, type: kind === "line" ? "line" : "bar", data: s.data,
+    smooth: kind === "line", showSymbol: false,
+    areaStyle: kind === "line" ? { opacity: 0.07 } : undefined,
+    barMaxWidth: 34,
+  }));
+  return {
+    color: PALETTE, title: titleCfg,
+    tooltip: { trigger: "axis" },
+    legend: { top: 24, type: "scroll", textStyle: { fontSize: 11 } },
+    grid: { left: 50, right: 22, top: series.length > 1 ? 54 : 42, bottom: rotate ? 58 : 34 },
+    xAxis: { type: "category", data: d.x || [], axisLabel: { fontSize: 10, rotate, interval: "auto" } },
+    yAxis: { type: "value", axisLabel: { fontSize: 10 }, splitLine: { lineStyle: { color: "#f0f2f7" } } },
+    series,
+  };
+}
+
+/* ---------- 图表组件 ---------- */
+const EChart = {
+  props: { spec: Object, height: { type: String, default: "300px" } },
+  template: `<div class="echart" :style="{height}"></div>`,
+  mounted() { this.render(); this._ro = () => this.inst && this.inst.resize(); window.addEventListener("resize", this._ro); },
+  beforeUnmount() { window.removeEventListener("resize", this._ro); if (this.inst) this.inst.dispose(); },
+  watch: { spec: { deep: true, handler() { this.render(); } } },
+  methods: {
+    render() {
+      if (!this.spec) return;
+      if (!this.inst) this.inst = echarts.init(this.$el);
+      this.inst.setOption(buildOption(this.spec), true);
+      this.$nextTick(() => this.inst && this.inst.resize());
+    },
+  },
+};
+
+/* ---------- 分面结果块 ---------- */
+const FaceBlock = {
+  components: { EChart },
+  props: { fr: Object },
+  template: `
+    <div class="fb">
+      <div class="fb-h">
+        <span class="ft">{{ fr.title }}</span>
+        <span :class="['pill', pillCls]">{{ statusCn }}</span>
+      </div>
+      <div class="fb-sum">{{ fr.summary || '（暂无小结）' }}</div>
+      <div class="kv" v-if="kvs.length">
+        <span v-for="(k,i) in kvs" :key="i"><b>{{ k.k }}</b>：{{ k.v }}</span>
+      </div>
+      <div class="charts" v-if="(fr.charts||[]).length">
+        <e-chart v-for="(c,i) in fr.charts" :key="i" :spec="c"
+                 :height="c.kind==='gauge' ? '240px' : '300px'"></e-chart>
+      </div>
+    </div>`,
+  computed: {
+    pillCls() { return this.fr.status === "ok" ? "done" : (this.fr.status === "empty" ? "pending" : "failed"); },
+    statusCn() { return ({ ok: "完成", empty: "无数据", partial: "部分数据", error: "异常" })[this.fr.status] || this.fr.status; },
+    kvs() {
+      const m = this.fr.metrics || {}, out = [];
+      for (const [k, v] of Object.entries(m)) {
+        if (v === null || v === undefined) continue;
+        if (typeof v === "object") continue;
+        if (["note", "scope", "scope_key", "scope_level"].includes(k)) continue;
+        out.push({ k, v });
+        if (out.length >= 8) break;
+      }
+      return out;
+    },
+  },
+};
+
+/* ---------- 主应用 ---------- */
+const ICONS = {
+  workbench: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h7v7H3zM14 3h7v4h-7zM14 11h7v10h-7zM3 14h7v7H3z"/></svg>',
+  report: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>',
+  history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l3 2"/></svg>',
+  collect: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>',
+};
+const FACE_CN = { fundamental: "基本面", event: "题材面", sentiment: "情绪面", capital: "资金面", technical: "技术面" };
+
+createApp({
+  components: { EChart, FaceBlock },
+  data() {
+    return {
+      activeView: "workbench",
+      views: [
+        { id: "workbench", label: "研究台", icon: ICONS.workbench },
+        { id: "report", label: "报告", icon: ICONS.report },
+        { id: "history", label: "历史", icon: ICONS.history },
+        { id: "collect", label: "数据采集", icon: ICONS.collect },
+      ],
+      apiKey: localStorage.getItem("invest_api_key") || "",
+      healthText: "",
+      templates: [], allFaces: [], industries: [], codeSuggest: [],
+      target: { level: "company", code: "", name: "", industry: "", market: "A" },
+      selectedTpl: "",
+      generating: false, genStatus: "", genCls: "", genPct: 0,
+      quickFace: "fundamental", quickRunning: false, quickStatus: "", quickCls: "", quickResult: null,
+      report: null, reportId: null, rtab: "body",
+      history: [],
+      col: { code: "", market: "A股", maxItems: 200, busy: false, status: "", cls: "", status2: "", cls2: "" },
+      yb: { title: "", text: "", industry: "", max: 3, busy: false, status: "", cls: "", pct: 0 },
+      _codeTimer: null,
+    };
+  },
+  computed: {
+    tplForLevel() { return this.templates.filter(t => t.scope === this.target.level); },
+    canGenerate() {
+      return this.target.level === "company" ? !!this.target.code.trim() : !!this.target.industry.trim();
+    },
+    renderedBody() {
+      const md = (this.report && this.report.content) || "";
+      return window.marked ? marked.parse(md) : md;
+    },
+  },
+  watch: {
+    tplForLevel(list) {
+      if (!list.find(t => t.template_id === this.selectedTpl)) this.selectedTpl = list[0] ? list[0].template_id : "";
+    },
+  },
+  methods: {
+    faceCn(f) { return FACE_CN[f] || f; },
+    statusCn(s) { return ({ done: "完成", pending: "排队", processing: "生成中", failed: "失败" })[s] || s; },
+    fmtTime(t) { return (t || "").replace("T", " ").slice(0, 19); },
+    saveKey() { localStorage.setItem("invest_api_key", this.apiKey); this.ping(); },
+    headers() { const h = { "Content-Type": "application/json" }; if (this.apiKey) h["X-API-Key"] = this.apiKey; return h; },
+    async api(path, opts = {}) {
+      const r = await fetch(API + path, { headers: this.headers(), ...opts });
+      if (!r.ok) {
+        let detail = r.status;
+        try { detail = (await r.json()).detail || detail; } catch (e) {}
+        throw new Error(detail);
+      }
+      return r.status === 204 ? null : r.json();
+    },
+    sleep(ms) { return new Promise(r => setTimeout(r, ms)); },
+
+    async ping() {
+      try { await this.api("/health"); this.healthText = "● 服务在线"; }
+      catch (e) { this.healthText = "● 连接失败：" + e.message; }
+    },
+    setLevel(lv) { this.target.level = lv; },
+
+    onCodeInput() {
+      clearTimeout(this._codeTimer);
+      const q = this.target.code.trim();
+      if (q.length < 1) { this.codeSuggest = []; return; }
+      this._codeTimer = setTimeout(async () => {
+        try { this.codeSuggest = await this.api(`/instruments/search?q=${encodeURIComponent(q)}&limit=8`); }
+        catch (e) { this.codeSuggest = []; }
+      }, 250);
+    },
+
+    async loadInit() {
+      this.ping();
+      try { this.templates = await this.api("/templates"); } catch (e) {}
+      try { this.allFaces = (await this.api("/faces")).faces || []; } catch (e) {}
+      try { this.industries = await this.api("/industries"); } catch (e) {}
+      this.loadHistory();
+    },
+
+    targetPayload(extra = {}) {
+      return {
+        level: this.target.level,
+        code: this.target.level === "company" ? this.target.code.trim() : "",
+        name: this.target.name.trim() || (this.target.level === "industry" ? this.target.industry.trim() : ""),
+        industry: this.target.industry.trim(),
+        market: "A", time_window: "", ...extra,
+      };
+    },
+
+    /* ---- 生成报告 ---- */
+    async generate() {
+      if (!this.selectedTpl) { this.genCls = "err"; this.genStatus = "请选择报告模板"; return; }
+      this.generating = true; this.genCls = ""; this.genStatus = "正在发起生成任务…"; this.genPct = 8;
+      try {
+        const body = this.targetPayload({ template_id: this.selectedTpl, faces_override: [] });
+        const { report_id } = await this.api("/reports/extended", { method: "POST", body: JSON.stringify(body) });
+        this.reportId = report_id;
+        await this.pollReport(report_id);
+      } catch (e) {
+        this.genCls = "err"; this.genStatus = "生成失败：" + e.message;
+      } finally {
+        this.generating = false;
+      }
+    },
+    async pollReport(id) {
+      let tick = 0;
+      while (true) {
+        await this.sleep(2200); tick++;
+        this.genPct = Math.min(92, 12 + tick * 6);
+        const rep = await this.api(`/reports/${id}`);
+        if (rep.status === "done") {
+          this.genPct = 100; this.genCls = "ok"; this.genStatus = "报告已生成。";
+          await this.openReportData(id);
+          this.loadHistory();
+          this.activeView = "report"; this.rtab = "body";
+          return;
+        }
+        if (rep.status === "failed") { this.genCls = "err"; this.genStatus = "生成失败：" + (rep.error || "未知错误"); return; }
+        this.genStatus = "五面取数 + LLM 合成中…（首次采集可能较慢）";
+      }
+    },
+    async openReportData(id) {
+      try {
+        this.report = await this.api(`/reports/${id}/data`); this.reportId = id;
+      } catch (e) {
+        const rep = await this.api(`/reports/${id}`);
+        this.report = { template_name: rep.template_type, target: { name: rep.industry }, content: rep.content, faces: [] };
+        this.reportId = id;
+      }
+    },
+    exportUrl(fmt) { return `${API}/reports/${this.reportId}/export?format=${fmt}`; },
+
+    /* ---- 单面试跑 ---- */
+    async runSingleFace() {
+      this.quickRunning = true; this.quickCls = ""; this.quickStatus = "运行中…"; this.quickResult = null;
+      try {
+        const fr = await this.api(`/faces/${this.quickFace}/run`, {
+          method: "POST", body: JSON.stringify(this.targetPayload()),
+        });
+        this.quickResult = fr;
+        this.quickCls = fr.status === "ok" ? "ok" : "warn";
+        this.quickStatus = "完成（" + (fr.status) + "）";
+      } catch (e) {
+        this.quickCls = "err"; this.quickStatus = "失败：" + e.message;
+      } finally {
+        this.quickRunning = false;
+      }
+    },
+
+    /* ---- 历史 ---- */
+    async loadHistory() {
+      try { this.history = await this.api("/reports"); } catch (e) { this.history = []; }
+    },
+    async openHistory(it) {
+      if (it.status !== "done") { this.activeView = "report"; this.report = null; return; }
+      await this.openReportData(it.id);
+      this.activeView = "report"; this.rtab = "body";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+
+    /* ---- 采集 ---- */
+    async collectOne(kind) {
+      const c = this.col;
+      const isText = kind === "sentiment" || kind === "events";
+      const setS = (cls, msg) => { if (isText) { c.cls2 = cls; c.status2 = msg; } else { c.cls = cls; c.status = msg; } };
+      if ((kind === "financial" || kind === "prices" || kind === "capital") && !c.code.trim()) {
+        setS("err", "请填写股票代码"); return;
+      }
+      c.busy = true; setS("", "采集中…");
+      try {
+        let res;
+        const code = encodeURIComponent(c.code.trim());
+        if (kind === "financial") res = await this.api("/collect/jianwei/financial", { method: "POST", body: JSON.stringify({ code: c.code.trim(), faces: [] }) });
+        else if (kind === "prices") res = await this.api(`/collect/prices?code=${code}`, { method: "POST" });
+        else if (kind === "capital") res = await this.api(`/collect/capital?code=${code}`, { method: "POST" });
+        else if (kind === "sentiment") res = await this.api(`/collect/jianwei/sentiment?market=${encodeURIComponent(c.market)}&max_items=${c.maxItems}&recompute=true`, { method: "POST" });
+        else if (kind === "events") res = await this.api("/collect/jianwei/events", { method: "POST" });
+        setS("ok", "完成：" + JSON.stringify(res));
+        if (kind === "financial") this.api("/industries").then(d => this.industries = d).catch(() => {});
+      } catch (e) {
+        setS("err", "失败：" + e.message);
+      } finally {
+        c.busy = false;
+      }
+    },
+
+    /* ---- 研报采集（研报酷） ---- */
+    async collectYanbao() {
+      const y = this.yb;
+      y.busy = true; y.cls = ""; y.status = "发起采集任务…"; y.pct = 0;
+      try {
+        const job = await this.api("/collect/yanbaocool/jobs", {
+          method: "POST",
+          body: JSON.stringify({ title_include: y.title.trim(), text_include: y.text.trim(), industry: y.industry.trim(), max_items: y.max }),
+        });
+        while (true) {
+          await this.sleep(1500);
+          const j = await this.api(`/collect/yanbaocool/jobs/${job.job_id}`);
+          const total = j.total || 0;
+          if (total > 0) y.pct = Math.min(100, (j.attempted / total) * 100);
+          if (j.status === "running") {
+            y.status = `命中 ${j.matched}，计划 ${total} ｜ 已处理 ${j.attempted}/${total}` + (j.current_title ? `，当前：${j.current_title}` : "…");
+          } else if (j.status === "done") {
+            y.pct = 100; y.cls = "ok";
+            y.status = `完成：入库 ${j.ingested}，跳过 ${j.skipped}，失败 ${(j.failures || []).length}（命中 ${j.matched}）`;
+            break;
+          } else { y.cls = "err"; y.status = "失败：" + (j.error || "未知错误"); break; }
+        }
+      } catch (e) {
+        y.cls = "err"; y.status = "失败：" + e.message;
+      } finally {
+        y.busy = false;
+      }
+    },
+  },
+  mounted() { this.loadInit(); },
+}).mount("#app");

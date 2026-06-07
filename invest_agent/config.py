@@ -60,6 +60,41 @@ class Settings(BaseSettings):
     crawler_max_items: int = 50
     crawler_timeout_seconds: float = 30.0
 
+    # ---- 见微 static 数据接口（五面结构化数据源）----
+    jianwei_static_base_url: str = "https://static.jianweidata.com"
+    jianwei_ashr_prefix: str = "/ashr/api/v1"   # 基本面/行情（公开）
+    jianwei_syq_prefix: str = "/syq/v1/api"      # 舆情/事件/热度
+    jianwei_data_timeout_seconds: float = 20.0
+    jianwei_fin_years: int = 5                    # 财务报表取近 N 年
+
+    # ---- 资金面（akshare）----
+    akshare_enabled: bool = True
+    akshare_timeout_seconds: float = 30.0
+
+    # ---- 技术面 ----
+    technical_indicators: str = "macd,rsi,ma,ema"  # 启用的指标族
+    technical_ma_windows: str = "5,10,20,60"        # 均线窗口
+    technical_history_days: int = 250               # 计算指标回溯交易日
+
+    # ---- 情绪温度分（加权 + 时间衰减 + 分层）----
+    # 维度权重：财务/资金类权重更高
+    sentiment_weight_financial: float = 1.5
+    sentiment_weight_capital: float = 1.3
+    sentiment_weight_event: float = 1.0
+    sentiment_weight_news: float = 0.8
+    sentiment_decay_half_life_days: float = 3.0     # 时间衰减半衰期（天）
+    sentiment_window_days: int = 30                  # 温度分计算窗口
+
+    # ---- 各面召回 / 取数规模 ----
+    face_text_top_k: int = 6                         # 各面 RAG 文本召回条数
+    face_event_top_k: int = 20
+    face_news_top_k: int = 50
+
+    # ---- 调度（APScheduler）----
+    scheduler_enabled: bool = False                  # 默认关闭，部署时显式开启
+    scheduler_daily_cron: str = "0 18 * * 1-5"       # 交易日 18:00 采集
+    scheduler_timezone: str = "Asia/Shanghai"
+
     # ---- 分块 / 检索 ----
     chunk_size: int = 800
     chunk_overlap: int = 120
@@ -100,6 +135,27 @@ class Settings(BaseSettings):
             if not rel.startswith("/"):
                 return prefix + self._resolve(rel)
         return self.db_dsn
+
+    @property
+    def jianwei_ashr_base(self) -> str:
+        return self.jianwei_static_base_url.rstrip("/") + self.jianwei_ashr_prefix
+
+    @property
+    def jianwei_syq_base(self) -> str:
+        return self.jianwei_static_base_url.rstrip("/") + self.jianwei_syq_prefix
+
+    @property
+    def technical_ma_windows_list(self) -> list[int]:
+        out: list[int] = []
+        for part in self.technical_ma_windows.split(","):
+            part = part.strip()
+            if part.isdigit():
+                out.append(int(part))
+        return out or [5, 10, 20, 60]
+
+    @property
+    def technical_indicators_list(self) -> list[str]:
+        return [p.strip().lower() for p in self.technical_indicators.split(",") if p.strip()]
 
     @property
     def effective_embedding_api_key(self) -> str:

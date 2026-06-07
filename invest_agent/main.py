@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from invest_agent.api.v1.router import api_router
 from invest_agent.config import get_settings
 from invest_agent.logging_config import get_logger, setup_logging
+from invest_agent.scheduler import shutdown_scheduler, start_scheduler
 from invest_agent.storage.database import init_db
 
 settings = get_settings()
@@ -20,8 +21,10 @@ logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    start_scheduler(settings)
     logger.info("数据库已初始化；服务启动完成。")
     yield
+    shutdown_scheduler()
 
 
 app = FastAPI(
