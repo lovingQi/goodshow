@@ -142,6 +142,50 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .pill.failed { background: #fee2e2; color: var(--err); }
 .tag { font-size: 11px; background: #eef2fb; color: #475569; border-radius: 6px; padding: 1px 7px; margin-left: 4px; }
 
+/* ===== 市场雷达看板 ===== */
+.radar-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.radar-ctl { display: flex; align-items: center; gap: 10px; flex: none; flex-wrap: wrap; }
+.radar-ctl .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin: 0; }
+.radar-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.radar-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.radar-2.lr { grid-template-columns: 2fr 1fr; }
+.radar-3 .card, .radar-2 .card { margin-bottom: 0; }
+@media (max-width: 920px) { .radar-3, .radar-2, .radar-2.lr { grid-template-columns: 1fr; } }
+
+.empty.sm { padding: 24px 12px; font-size: 13px; }
+
+/* pill 情绪色 */
+.pill.pos { background: #dcfce7; color: var(--ok); }
+.pill.neg { background: #fee2e2; color: var(--err); }
+.pill.neu { background: #eef2fb; color: #475569; }
+
+/* 舆情流 */
+.feed { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; }
+.feed-item { padding: 9px 10px; border-left: 3px solid var(--line); border-radius: 0 8px 8px 0; margin-bottom: 7px; background: #fbfcfe; }
+.feed-item.pos { border-left-color: var(--ok); }
+.feed-item.neg { border-left-color: var(--err); }
+.feed-item.neu { border-left-color: #cbd5e1; }
+.feed-item .ft { display: block; font-size: 13px; color: var(--ink); text-decoration: none; font-weight: 600; }
+.feed-item .ft:hover { color: var(--primary); }
+.feed-item .fm { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+
+/* 重磅舆情 */
+.kw-list { display: flex; flex-direction: column; gap: 9px; max-height: 360px; overflow-y: auto; }
+.kw-card { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 9px; background: #fbfcfe; }
+.kw-card.pos { border-left-color: var(--ok); }
+.kw-card.neg { border-left-color: var(--err); }
+.kw-card.neu { border-left-color: #cbd5e1; }
+.kw-card .ft { display: block; font-size: 13.5px; font-weight: 650; color: var(--ink); text-decoration: none; }
+.kw-card .ft:hover { color: var(--primary); }
+
+/* 事件卡片 */
+.evt-list { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; }
+.evt-card { padding: 11px 13px; border: 1px solid var(--line); border-radius: 11px; background: #fbfcfe; }
+.evt-card .et { font-weight: 650; font-size: 13.5px; color: var(--ink); }
+.evt-card .em { display: flex; align-items: center; gap: 9px; margin: 6px 0; flex-wrap: wrap; }
+.evt-card .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 5px; }
+.chip.alt { background: #fef3c7; color: #92400e; }
+
 /* 历史 */
 .hist { list-style: none; margin: 0; padding: 0; }
 .hist li { display: flex; justify-content: space-between; align-items: center; gap: 12px;

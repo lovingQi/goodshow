@@ -100,6 +100,11 @@ class Settings(BaseSettings):
     scheduler_daily_cron: str = "0 18 * * 1-5"       # 交易日 18:00 采集
     scheduler_timezone: str = "Asia/Shanghai"
 
+    # ---- 市场雷达实时刷新（高频轻量采集）----
+    scheduler_radar_enabled: bool = False            # 开启后每 N 分钟轻量采集舆情/事件
+    scheduler_radar_interval_minutes: int = 5        # 刷新间隔（分钟）
+    radar_collect_max_items: int = 80                # 单次高频采集舆情上限（缓解接口压力）
+
     # ---- 分块 / 检索 ----
     chunk_size: int = 800
     chunk_overlap: int = 120

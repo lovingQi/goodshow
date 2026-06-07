@@ -64,3 +64,23 @@ def test_industry_lookup_used():
 def test_missing_id_or_title_skipped():
     assert event_row_from_api(_ev(event_id=None)) is None
     assert event_row_from_api(_ev(title="  ")) is None
+
+
+def test_related_chain_extracted():
+    ev = _ev(companies=[{
+        "name": "深圳新宙邦科技股份有限公司",
+        "stock_code": "新宙邦(300037.SZ)",
+        "exist_related_company": True,
+        "relation_and_related_companies": [
+            {"name": "宁德时代", "stock_code": "宁德时代(300750.SZ)"},
+            {"name": "比亚迪", "stock_code": "比亚迪(002594.SZ)"},
+        ],
+    }])
+    chain = json.loads(event_row_from_api(ev)["related_chain"])
+    codes = {c["code"] for c in chain}
+    assert codes == {"300750", "002594"}
+    assert any(c["name"] == "宁德时代" for c in chain)
+
+
+def test_related_chain_empty_when_absent():
+    assert json.loads(event_row_from_api(_ev())["related_chain"]) == []

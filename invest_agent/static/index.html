@@ -108,6 +108,107 @@
         </div>
       </section>
 
+      <!-- ================= 市场雷达 ================= -->
+      <section v-show="activeView==='market'" class="view">
+        <div class="radar-head">
+          <div>
+            <h1 class="vtitle">市场雷达</h1>
+            <p class="vsub">
+              全网舆情 + 事件驱动实时看板
+              <span v-if="radar"> · 更新于 {{ radar.updated_at }}</span>
+              <span v-if="radar && radar.overview"> · 样本 {{ radar.overview.sample_size }}</span>
+            </p>
+          </div>
+          <div class="radar-ctl">
+            <label class="switch"><input type="checkbox" v-model="radarAuto" /> 自动刷新(5min)</label>
+            <button class="ghost sm" :disabled="radarBusy" @click="refreshRadarNow">{{ radarBusy ? '刷新中…' : '立即刷新' }}</button>
+            <button class="ghost sm" :disabled="radarBusy" @click="loadRadar">重新载入</button>
+          </div>
+        </div>
+
+        <div v-if="radarErr" class="status err">{{ radarErr }}</div>
+        <div v-if="!radar && !radarErr" class="empty">{{ radarBusy ? '加载中…' : '点击「重新载入」获取市场雷达数据。' }}</div>
+
+        <template v-if="radar">
+          <!-- 情绪总览 -->
+          <div class="radar-3">
+            <div class="card"><e-chart :spec="radar.charts.gauge" height="240px"></e-chart></div>
+            <div class="card"><e-chart :spec="radar.charts.dist" height="240px"></e-chart></div>
+            <div class="card">
+              <e-chart v-if="radar.charts.curve" :spec="radar.charts.curve" height="240px"></e-chart>
+              <div v-else class="empty sm">温度曲线需多日数据</div>
+            </div>
+          </div>
+
+          <!-- 热词 -->
+          <div class="radar-2 lr">
+            <div class="card"><e-chart :spec="radar.charts.wordcloud" height="340px"></e-chart></div>
+            <div class="card"><e-chart :spec="radar.charts.hotword_bar" height="340px"></e-chart></div>
+          </div>
+
+          <!-- 行业情绪 + 实时舆情流 -->
+          <div class="radar-2">
+            <div class="card"><e-chart :spec="radar.charts.industry" height="320px"></e-chart></div>
+            <div class="card">
+              <h2>实时舆情流 <span class="muted xs">最新 {{ (radar.feed||[]).length }} 条</span></h2>
+              <ul class="feed">
+                <li v-for="(n,i) in radar.feed" :key="i" :class="['feed-item', n.label]">
+                  <a :href="n.url || '#'" target="_blank" class="ft">{{ n.title }}</a>
+                  <div class="fm">
+                    <span :class="['pill', n.label]">{{ labelCn(n.label) }}</span>
+                    <span class="muted xs" v-if="n.industry">{{ n.industry }}</span>
+                    <span class="muted xs">{{ n.source }} · {{ n.time }}</span>
+                  </div>
+                </li>
+                <li v-if="!(radar.feed||[]).length" class="muted">暂无舆情</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- 重磅舆情 + 最新事件 -->
+          <div class="radar-2">
+            <div class="card">
+              <h2>重磅舆情</h2>
+              <div class="kw-list">
+                <div v-for="(n,i) in radar.key_news" :key="i" :class="['kw-card', n.label]">
+                  <a :href="n.url || '#'" target="_blank" class="ft">{{ n.title }}</a>
+                  <div class="muted xs">{{ n.industry }} · {{ n.source }} · {{ n.time }}</div>
+                </div>
+                <div v-if="!(radar.key_news||[]).length" class="muted">暂无重磅舆情</div>
+              </div>
+            </div>
+            <div class="card">
+              <h2>最新事件机会</h2>
+              <div class="evt-list">
+                <div v-for="(e,i) in radar.events" :key="i" class="evt-card">
+                  <div class="et">{{ e.title }}</div>
+                  <div class="em">
+                    <span :class="['pill', e.sentiment==='positive'?'pos':(e.sentiment==='negative'?'neg':'neu')]">{{ e.sentiment==='positive'?'正面':(e.sentiment==='negative'?'负面':'中性') }}</span>
+                    <span class="muted xs">热度 {{ e.heat }} · 报道 {{ e.report_count }}</span>
+                    <span class="muted xs" v-if="e.industry">板块：{{ e.industry }}</span>
+                  </div>
+                  <div class="tags" v-if="(e.related||[]).length">
+                    <span class="muted xs">受益股：</span>
+                    <span v-for="(s,j) in e.related" :key="j" class="chip">{{ s.name || s.code }}</span>
+                  </div>
+                  <div class="tags" v-if="(e.chain||[]).length">
+                    <span class="muted xs">产业链：</span>
+                    <span v-for="(s,j) in e.chain" :key="j" class="chip alt">{{ s.name || s.code }}</span>
+                  </div>
+                </div>
+                <div v-if="!(radar.events||[]).length" class="muted">暂无事件机会</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 受益板块聚合 + 事件→受益股 -->
+          <div class="radar-2">
+            <div class="card"><e-chart :spec="radar.charts.sectors" height="320px"></e-chart></div>
+            <div class="card"><e-chart :spec="radar.charts.sunburst" height="320px"></e-chart></div>
+          </div>
+        </template>
+      </section>
+
       <!-- ================= 报告 ================= -->
       <section v-show="activeView==='report'" class="view">
         <div v-if="!report" class="empty">尚未生成报告。请在「研究台」生成，或在「历史」中打开一份。</div>
@@ -215,12 +316,31 @@
           <div class="bar" v-show="yb.busy"><i :style="{width: yb.pct+'%'}"></i></div>
           <div :class="['status', yb.cls]">{{ yb.status }}</div>
         </div>
+
+        <div class="card">
+          <h2>生成行业简报（基于已采集研报 RAG）</h2>
+          <div class="grid2">
+            <div>
+              <label>行业名称</label>
+              <input class="in" v-model="brief.industry" placeholder="如 有色金属 / 半导体" />
+            </div>
+            <div>
+              <label>时间范围（可选）</label>
+              <input class="in" v-model="brief.tw" placeholder="如 近一个月 / 2026Q1" />
+            </div>
+          </div>
+          <button class="primary" :disabled="brief.busy || !brief.industry.trim()" @click="genBrief">
+            {{ brief.busy ? '生成中…' : '生成简报' }}
+          </button>
+          <div :class="['status', brief.cls]">{{ brief.status }}</div>
+        </div>
       </section>
     </main>
   </div>
 
   <script src="/ui/vendor/vue.global.prod.js"></script>
   <script src="/ui/vendor/echarts.min.js"></script>
+  <script src="/ui/vendor/echarts-wordcloud.min.js"></script>
   <script src="/ui/vendor/marked.min.js"></script>
   <script src="/ui/app.js"></script>
 </body>

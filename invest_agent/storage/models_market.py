@@ -224,6 +224,7 @@ class EventOpportunity(Base):
     market: Mapped[str] = mapped_column(String(8), default="A", index=True)
     industry: Mapped[str] = mapped_column(String(64), index=True, default="")
     related_codes: Mapped[str] = mapped_column(Text, default="")  # JSON：关联标的
+    related_chain: Mapped[str] = mapped_column(Text, default="")  # JSON：产业链/间接受益股 [{name,code,market}]
     heat: Mapped[float] = mapped_column(Float, default=0.0)
     report_count: Mapped[int] = mapped_column(Integer, default=0)  # 相关报道数（见微 count）
     first_report_time: Mapped[str] = mapped_column(String(32), default="")

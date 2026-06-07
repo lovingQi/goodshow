@@ -36,6 +36,37 @@ function buildOption(spec) {
       }],
     };
   }
+  if (kind === "wordcloud") {
+    const words = (d.words || []).map(w => ({ name: w.name, value: w.value }));
+    return {
+      title: titleCfg, tooltip: { show: true, formatter: "{b}: {c}" },
+      series: [{
+        type: "wordCloud", shape: "circle", left: "center", top: 24, width: "94%", height: "82%",
+        sizeRange: [12, 46], rotationRange: [0, 0], gridSize: 8, drawOutOfBound: false,
+        textStyle: { color: () => PALETTE[Math.floor(Math.random() * PALETTE.length)] },
+        emphasis: { textStyle: { fontWeight: "bold" } },
+        data: words,
+      }],
+    };
+  }
+  if (kind === "sunburst") {
+    return {
+      title: titleCfg, color: PALETTE, tooltip: { trigger: "item" },
+      series: [{
+        type: "sunburst", radius: [0, "92%"], center: ["50%", "54%"],
+        data: d.nodes || [], label: { fontSize: 10, minAngle: 8 },
+        levels: [{}, { r0: "0%", r: "48%" }, { r0: "48%", r: "88%", label: { rotate: "tangential" } }],
+      }],
+    };
+  }
+  if (kind === "treemap") {
+    const items = (d.words || d.items || []).map(w => ({ name: w.name, value: w.value }));
+    return {
+      title: titleCfg, color: PALETTE, tooltip: { trigger: "item", formatter: "{b}: {c}" },
+      series: [{ type: "treemap", top: 28, roam: false, breadcrumb: { show: false },
+        label: { fontSize: 11 }, data: items }],
+    };
+  }
   // bar / line
   const rotate = (d.x && d.x.length > 8) ? 32 : 0;
   const series = (d.series || []).map(s => ({
@@ -130,6 +161,7 @@ const ICONS = {
   report: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>',
   history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l3 2"/></svg>',
   collect: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>',
+  market: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></svg>',
 };
 const FACE_CN = { fundamental: "基本面", event: "题材面", sentiment: "情绪面", capital: "资金面", technical: "技术面" };
 
@@ -140,6 +172,7 @@ createApp({
       activeView: "workbench",
       views: [
         { id: "workbench", label: "研究台", icon: ICONS.workbench },
+        { id: "market", label: "市场雷达", icon: ICONS.market },
         { id: "report", label: "报告", icon: ICONS.report },
         { id: "history", label: "历史", icon: ICONS.history },
         { id: "collect", label: "数据采集", icon: ICONS.collect },
@@ -155,6 +188,8 @@ createApp({
       history: [],
       col: { code: "", market: "A股", maxItems: 200, busy: false, status: "", cls: "", status2: "", cls2: "" },
       yb: { title: "", text: "", industry: "", max: 3, busy: false, status: "", cls: "", pct: 0 },
+      brief: { industry: "", tw: "", busy: false, status: "", cls: "" },
+      radar: null, radarBusy: false, radarErr: "", radarAuto: true, radarTimer: null,
       _codeTimer: null,
     };
   },
@@ -171,6 +206,9 @@ createApp({
   watch: {
     tplForLevel(list) {
       if (!list.find(t => t.template_id === this.selectedTpl)) this.selectedTpl = list[0] ? list[0].template_id : "";
+    },
+    activeView(v) {
+      if (v === "market" && !this.radar) this.loadRadar();
     },
   },
   methods: {
@@ -349,6 +387,68 @@ createApp({
         y.busy = false;
       }
     },
+
+    /* ---- 生成行业简报（brief） ---- */
+    async genBrief() {
+      const b = this.brief;
+      if (!b.industry.trim()) { b.cls = "err"; b.status = "请填写行业名称"; return; }
+      b.busy = true; b.cls = ""; b.status = "正在发起简报生成…";
+      try {
+        const { report_id } = await this.api("/reports", {
+          method: "POST",
+          body: JSON.stringify({ industry: b.industry.trim(), time_window: b.tw.trim(), template: "brief" }),
+        });
+        let tick = 0;
+        while (true) {
+          await this.sleep(2200); tick++;
+          const rep = await this.api(`/reports/${report_id}`);
+          if (rep.status === "done") {
+            b.cls = "ok"; b.status = "简报已生成。";
+            await this.openReportData(report_id);
+            this.loadHistory();
+            this.activeView = "report"; this.rtab = "body";
+            window.scrollTo({ top: 0, behavior: "smooth" });
+            break;
+          }
+          if (rep.status === "failed") { b.cls = "err"; b.status = "生成失败：" + (rep.error || "未知错误"); break; }
+          b.status = "检索研报 + 多段生成中…（首次可能较慢）";
+        }
+      } catch (e) {
+        b.cls = "err"; b.status = "生成失败：" + e.message;
+      } finally {
+        b.busy = false;
+      }
+    },
+
+    /* ---- 市场雷达 ---- */
+    async loadRadar() {
+      this.radarBusy = true; this.radarErr = "";
+      try {
+        this.radar = await this.api("/market/radar");
+      } catch (e) {
+        this.radarErr = "加载失败：" + e.message;
+      } finally {
+        this.radarBusy = false;
+      }
+    },
+    async refreshRadarNow() {
+      this.radarBusy = true; this.radarErr = "";
+      try {
+        await this.api("/market/refresh", { method: "POST" });
+        await this.sleep(4000);
+        await this.loadRadar();
+      } catch (e) {
+        this.radarErr = "刷新失败：" + e.message;
+        this.radarBusy = false;
+      }
+    },
+    startRadarTimer() {
+      if (this.radarTimer) clearInterval(this.radarTimer);
+      this.radarTimer = setInterval(() => {
+        if (this.radarAuto && this.activeView === "market") this.loadRadar();
+      }, 5 * 60 * 1000);
+    },
+    labelCn(l) { return ({ pos: "正面", neg: "负面", neu: "中性" })[l] || l; },
   },
-  mounted() { this.loadInit(); },
+  mounted() { this.loadInit(); this.startRadarTimer(); },
 }).mount("#app");

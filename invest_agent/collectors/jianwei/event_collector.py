@@ -42,6 +42,8 @@ def event_row_from_api(
         return None
 
     related: list[dict] = []
+    chain: list[dict] = []
+    chain_seen: set[str] = set()
     for c in ev.get("companies") or []:
         sc = c.get("stock_code") or ""
         matches = _CODE_RE.findall(sc)
@@ -54,6 +56,18 @@ def event_row_from_api(
             "market": pick[1],
             "stock_code": sc,
         })
+        # 产业链/间接受益股：内部 shape 未知，对 JSON 串正则扫码，鲁棒抽取
+        for rc in c.get("relation_and_related_companies") or []:
+            text = json.dumps(rc, ensure_ascii=False) if not isinstance(rc, str) else rc
+            for code, mkt in _CODE_RE.findall(text):
+                if code in chain_seen:
+                    continue
+                chain_seen.add(code)
+                chain.append({
+                    "name": rc.get("name", "") if isinstance(rc, dict) else "",
+                    "code": code,
+                    "market": mkt,
+                })
     if not related:
         return None
 
@@ -81,6 +95,7 @@ def event_row_from_api(
         "market": "A",
         "industry": industry,
         "related_codes": json.dumps(related, ensure_ascii=False),
+        "related_chain": json.dumps(chain, ensure_ascii=False),
         "heat": heat,
         "report_count": report_count,
         "first_report_time": ev.get("min_publish_date") or "",

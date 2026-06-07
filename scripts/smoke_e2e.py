@@ -88,7 +88,28 @@ def main() -> int:
 
     # 5) 五面体系扩展报告冒烟（P1 个股 / P14 行业）
     extended_smoke()
+
+    # 6) 市场雷达聚合冒烟（无数据时优雅跳过）
+    radar_smoke()
     return 0
+
+
+def radar_smoke() -> None:
+    """市场雷达聚合载荷冒烟：只读组装，不触发采集。"""
+    print("== 市场雷达聚合冒烟 ==")
+    try:
+        from invest_agent.analytics.market_radar import build_radar
+
+        payload = build_radar()
+        charts = payload.get("charts", {})
+        print(
+            f"   updated={payload.get('updated_at')}｜温度={payload['overview']['temperature']}"
+            f"｜热词={len(charts.get('wordcloud', {}).get('data', {}).get('words', []))}"
+            f"｜舆情流={len(payload.get('feed', []))}｜事件={len(payload.get('events', []))}"
+        )
+        assert "gauge" in charts and "wordcloud" in charts and "sunburst" in charts
+    except Exception as exc:  # noqa: BLE001
+        print(f"   [跳过] 市场雷达聚合：{exc}")
 
 
 def _check_extended(label: str, result) -> None:

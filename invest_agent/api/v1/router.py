@@ -11,6 +11,7 @@ from invest_agent.api.v1.endpoints import (
     health,
     industries,
     instruments,
+    market,
     reports,
     templates,
 )
@@ -25,3 +26,4 @@ api_router.include_router(instruments.router, tags=["instruments"])
 api_router.include_router(industries.router, tags=["industries"])
 api_router.include_router(faces.router, tags=["faces"])
 api_router.include_router(templates.router, tags=["templates"])
+api_router.include_router(market.router, tags=["market"])
