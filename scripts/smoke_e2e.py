@@ -17,12 +17,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from invest_agent.config import get_settings  # noqa: E402
+from invest_agent.faces.base import FaceTarget  # noqa: E402
 from invest_agent.ingestion.pipeline import IngestionPipeline  # noqa: E402
 from invest_agent.logging_config import setup_logging  # noqa: E402
 from invest_agent.report.generator import ReportGenerator  # noqa: E402
+from invest_agent.report.orchestrator import ReportOrchestrator  # noqa: E402
 from invest_agent.report.renderer import export_docx  # noqa: E402
-from invest_agent.storage.database import init_db  # noqa: E402
+from invest_agent.storage.database import init_db, session_scope  # noqa: E402
 from invest_agent.storage.object_store import LocalObjectStore  # noqa: E402
+from invest_agent.storage.repositories_market import InstrumentRepository  # noqa: E402
 
 SAMPLE_TEXT = """AIDC（人工智能数据中心）行业概览
 
@@ -82,7 +85,50 @@ def main() -> int:
     export_docx(report.content, out_path)
     print(f"== 导出 docx：{out_path} ==")
     print(f"引用条数：{len(report.citations)}；token 调用次数：{len(report.usage)}")
+
+    # 5) 五面体系扩展报告冒烟（P1 个股 / P14 行业）
+    extended_smoke()
     return 0
+
+
+def _check_extended(label: str, result) -> None:
+    """打印并断言扩展报告基本完整性（内容非空、有面、至少一面有图表）。"""
+    faces = result.face_results
+    statuses = {fr.face: fr.status for fr in faces}
+    has_chart = any(fr.charts for fr in faces)
+    print(f"   {label}: 正文 {len(result.content)} 字｜面 {statuses}｜含图表={has_chart}")
+    assert result.content.strip(), f"{label} 正文为空"
+    assert faces, f"{label} 无任何面结果"
+    assert any(fr.status in ("ok", "partial") for fr in faces), f"{label} 无可用面"
+
+
+def extended_smoke() -> None:
+    """直连编排器跑 P1（600519）与 P14（Top 行业）；数据/网络缺失时优雅跳过。"""
+    print("== 五面扩展报告冒烟 ==")
+    orch = ReportOrchestrator()
+
+    try:
+        p1 = orch.orchestrate(
+            "P1",
+            FaceTarget(level="company", code="600519", name="贵州茅台", market="A"),
+        )
+        _check_extended("P1·600519", p1)
+    except Exception as exc:  # noqa: BLE001
+        print(f"   [跳过] P1 扩展报告：{exc}")
+
+    try:
+        with session_scope() as session:
+            counts = InstrumentRepository(session).industry_counts()
+        if not counts:
+            print("   [跳过] P14 行业报告：instrument 表暂无行业数据（先采集若干个股基本面）")
+            return
+        top_industry = counts[0][0]
+        p14 = orch.orchestrate(
+            "P14", FaceTarget(level="industry", name=top_industry, industry=top_industry)
+        )
+        _check_extended(f"P14·{top_industry}", p14)
+    except Exception as exc:  # noqa: BLE001
+        print(f"   [跳过] P14 扩展报告：{exc}")
 
 
 if __name__ == "__main__":

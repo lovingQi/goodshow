@@ -78,10 +78,16 @@ def recompute_sentiment(window_days: int | None = None) -> dict:
     "/collect/jianwei/events",
     dependencies=[Depends(verify_api_key)],
 )
-def extract_events(window_days: int | None = None) -> dict:
-    """从已入库舆情提炼事件驱动机会（题材面）。"""
-    stats = EventCollector().extract(window_days=window_days)
-    return {"scanned": stats.scanned, "events": stats.events, "errors": stats.errors}
+def extract_events(max_pages: int | None = None) -> dict:
+    """直连见微 RecommendPage 采集事件驱动机会（题材面）。"""
+    stats = EventCollector().fetch(max_pages=max_pages)
+    return {
+        "pages": stats.pages,
+        "fetched": stats.fetched,
+        "stored": stats.stored,
+        "skipped": stats.skipped,
+        "errors": stats.errors,
+    }
 
 
 @router.post(

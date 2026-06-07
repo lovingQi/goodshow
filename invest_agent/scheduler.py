@@ -39,10 +39,12 @@ def daily_collect_job() -> None:
         logger.exception("调度·温度分重算失败：%s", exc)
 
     try:
-        ev = EventCollector().extract()
-        logger.info("事件提炼完成：scanned=%s events=%s", ev.scanned, ev.events)
+        ev = EventCollector().fetch()
+        logger.info(
+            "事件采集完成：pages=%s fetched=%s stored=%s", ev.pages, ev.fetched, ev.stored
+        )
     except Exception as exc:  # noqa: BLE001
-        logger.exception("调度·事件提炼失败：%s", exc)
+        logger.exception("调度·事件采集失败：%s", exc)
 
     logger.info("调度任务结束")
 

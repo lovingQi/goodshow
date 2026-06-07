@@ -3,16 +3,13 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from invest_agent.collectors.jianwei.event_collector import EventCollector
 from invest_agent.faces.base import ChartSpec, FaceContext, FaceModule, FaceResult, FaceTarget
 from invest_agent.logging_config import get_logger
 from invest_agent.storage.database import session_scope
-from invest_agent.storage.repositories_market import (
-    EventOpportunityRepository,
-    SentimentNewsRepository,
-)
+from invest_agent.storage.repositories_market import EventOpportunityRepository
 
 logger = get_logger(__name__)
 
@@ -54,23 +51,13 @@ class EventFace(FaceModule):
     def _ensure_data(self, context: FaceContext) -> None:
         today = datetime.now().strftime("%Y-%m-%d")
         with session_scope() as session:
-            recent_news = SentimentNewsRepository(session).recent_count(
-                (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d 00:00")
-            )
             events_today = EventOpportunityRepository(session).query(market="A", limit=1)
             has_today = bool(events_today) and (events_today[0].latest_report_time or "").startswith(today)
-        if recent_news < 30:
-            from invest_agent.collectors.jianwei.sentiment_collector import SentimentCollector
-
-            sc = SentimentCollector(context.settings)
+        if not has_today:
             try:
-                sc.collect(market="A股")
+                EventCollector(context.settings).fetch()
             except Exception as exc:  # noqa: BLE001
-                logger.warning("事件面：舆情采集失败：%s", exc)
-            finally:
-                sc.close()
-        if recent_news < 30 or not has_today:
-            EventCollector(context.settings).extract()
+                logger.warning("题材面：事件采集失败：%s", exc)
 
     @staticmethod
     def _event_dict(e) -> dict:
@@ -80,8 +67,8 @@ class EventFace(FaceModule):
             related = []
         return {
             "title": e.title,
-            "event_types": e.summary,
             "heat": e.heat,
+            "report_count": e.report_count,
             "sentiment": e.sentiment,
             "industry": e.industry,
             "time": e.latest_report_time,
@@ -90,27 +77,25 @@ class EventFace(FaceModule):
         }
 
     # ---- 图表 ----
+    _SENT_CN = {"positive": "正面", "negative": "负面", "neutral": "中性"}
+
     def _charts(self, events: list[dict]) -> list[ChartSpec]:
-        # 事件类型频次
-        counter: Counter = Counter()
-        for ev in events:
-            for t in (ev["event_types"] or "").split(" / "):
-                if t:
-                    counter[t] += 1
-        top_types = counter.most_common(12)
-        charts = []
-        if top_types:
-            charts.append(ChartSpec(
-                kind="bar", title="事件类型分布",
-                data={"x": [t for t, _ in top_types],
-                      "series": [{"name": "次数", "data": [c for _, c in top_types]}]},
-            ))
+        charts: list[ChartSpec] = []
         top_heat = events[:10]
         if top_heat:
             charts.append(ChartSpec(
                 kind="bar", title="热度 Top 事件",
                 data={"x": [e["title"][:16] for e in top_heat],
                       "series": [{"name": "热度", "data": [round(e["heat"], 1) for e in top_heat]}]},
+            ))
+        sent_counter: Counter = Counter(e["sentiment"] for e in events)
+        sent_series = [
+            {"name": self._SENT_CN.get(k, k), "value": v}
+            for k, v in sent_counter.items()
+        ]
+        if sent_series:
+            charts.append(ChartSpec(
+                kind="pie", title="事件情绪分布", data={"series": sent_series},
             ))
         return charts
 
@@ -119,9 +104,10 @@ class EventFace(FaceModule):
         lines = []
         for e in events[:15]:
             codes = "、".join(f"{r.get('name', '')}({r.get('code', '')})" for r in e["related"][:3])
+            sent = self._SENT_CN.get(e["sentiment"], e["sentiment"])
             lines.append(
-                f"- [{e['sentiment']}|热度{e['heat']:.1f}] {e['title']}"
-                f"（{e['event_types']}；{codes}；{e['industry']}）"
+                f"- [{sent}|热度{e['heat']:.0f}|{e['report_count']}篇] {e['title']}"
+                f"（{codes}；{e['industry'] or '—'}；{e['time']}）"
             )
         events_text = "\n".join(lines)
         prompt = (

@@ -204,6 +204,18 @@ class JianweiDataClient:
         return self.get_syq("/news-list-tag", {"type": type_, "company": company}) or {}
 
     # ---- 业务接口（事件 / 热度，syq）----
-    def get_recommend_events(self, body: dict[str, Any] | None = None) -> dict[str, Any]:
-        """事件机会（题材面）。请求体在阶段3 落体确认。"""
-        return self.post_syq("/recommend/event", body or {}) or {}
+    def get_recommend_events(
+        self,
+        page_num: int = 1,
+        event_id: int = -1,
+        order: str = "heat",
+        page_size: int = 20,
+    ) -> list[dict[str, Any]]:
+        """事件机会（题材面，见微 RecommendPage）。
+
+        见 docs/见微接口契约.md 2.4：snake_case 请求体，响应为事件对象数组。
+        翻页：event_id 取上一页最后一条 event_id 作游标，page_num 递增；首页 event_id=-1。
+        """
+        body = {"page_num": page_num, "page_size": page_size, "order": order, "event_id": event_id}
+        data = self.post_syq("/recommend/event", body)
+        return data if isinstance(data, list) else []

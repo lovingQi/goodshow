@@ -59,15 +59,31 @@ function buildOption(spec) {
 const EChart = {
   props: { spec: Object, height: { type: String, default: "300px" } },
   template: `<div class="echart" :style="{height}"></div>`,
-  mounted() { this.render(); this._ro = () => this.inst && this.inst.resize(); window.addEventListener("resize", this._ro); },
-  beforeUnmount() { window.removeEventListener("resize", this._ro); if (this.inst) this.inst.dispose(); },
+  mounted() {
+    this.render();
+    // 监听容器尺寸变化：报告页 Tab 用 v-show 切换，图表初始化时容器为 display:none（尺寸 0），
+    // 切到「分面图表」后容器获得真实尺寸，ResizeObserver 触发 resize，避免图表挤在左上角。
+    this._ro = new ResizeObserver(() => this.resizeChart());
+    this._ro.observe(this.$el);
+    this._winResize = () => this.resizeChart();
+    window.addEventListener("resize", this._winResize);
+  },
+  beforeUnmount() {
+    if (this._ro) this._ro.disconnect();
+    window.removeEventListener("resize", this._winResize);
+    if (this.inst) this.inst.dispose();
+  },
   watch: { spec: { deep: true, handler() { this.render(); } } },
   methods: {
+    resizeChart() {
+      const el = this.$el;
+      if (this.inst && el && el.clientWidth > 0 && el.clientHeight > 0) this.inst.resize();
+    },
     render() {
       if (!this.spec) return;
       if (!this.inst) this.inst = echarts.init(this.$el);
       this.inst.setOption(buildOption(this.spec), true);
-      this.$nextTick(() => this.inst && this.inst.resize());
+      this.$nextTick(() => this.resizeChart());
     },
   },
 };

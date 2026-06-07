@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     jianwei_data_timeout_seconds: float = 20.0
     jianwei_fin_years: int = 5                    # 财务报表取近 N 年
 
+    # ---- 题材面（见微 recommend/event）----
+    jianwei_event_order: str = "heat"             # 排序：heat=事件热度
+    jianwei_event_page_size: int = 20             # 每页条数
+    jianwei_event_max_pages: int = 5              # 每次采集翻页上限（约 100 事件）
+
     # ---- 资金面（akshare）----
     akshare_enabled: bool = True
     akshare_timeout_seconds: float = 30.0
