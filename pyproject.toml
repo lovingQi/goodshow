@@ -1,0 +1,12 @@
+[project]
+name = "invest-agent"
+version = "0.1.0"
+description = "投研知识库 + 智能体报告生成系统（首期最小闭环）"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.setuptools]
+packages = ["invest_agent"]

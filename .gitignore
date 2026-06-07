@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# 环境与密钥
+.env
+
+# 运行时数据
+data/
+!data/.gitignore
+
+# 日志与产物
+*.log
+logs/
+reports/

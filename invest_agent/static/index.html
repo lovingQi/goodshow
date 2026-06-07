@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>投研采集与分析</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --card: #ffffff;
+      --ink: #1f2430;
+      --muted: #6b7280;
+      --primary: #2563eb;
+      --primary-d: #1d4ed8;
+      --border: #e5e7eb;
+      --ok: #16a34a;
+      --err: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--ink);
+      font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+            "Microsoft YaHei", sans-serif;
+    }
+    header {
+      background: linear-gradient(90deg, #1e3a8a, #2563eb);
+      color: #fff; padding: 18px 24px;
+    }
+    header h1 { margin: 0; font-size: 19px; font-weight: 600; }
+    header p { margin: 4px 0 0; font-size: 13px; opacity: .85; }
+    .wrap { max-width: 1080px; margin: 22px auto; padding: 0 18px;
+            display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 20px; box-shadow: 0 1px 3px rgba(0,0,0,.04);
+    }
+    .card.full { grid-column: 1 / -1; }
+    .card h2 { margin: 0 0 14px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+    .card h2 .tag { font-size: 11px; color: #fff; background: var(--primary);
+                    border-radius: 999px; padding: 2px 9px; font-weight: 500; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+    input {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--border);
+      border-radius: 8px; font-size: 14px; outline: none; background: #fff;
+    }
+    input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+    .row { display: flex; gap: 12px; }
+    .row > div { flex: 1; }
+    button {
+      margin-top: 14px; padding: 10px 18px; border: 0; border-radius: 8px;
+      background: var(--primary); color: #fff; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: background .15s;
+    }
+    button:hover { background: var(--primary-d); }
+    button:disabled { background: #9db7f0; cursor: not-allowed; }
+    .status { margin-top: 12px; font-size: 13px; color: var(--muted); min-height: 20px; }
+    .status.ok { color: var(--ok); } .status.err { color: var(--err); }
+    .bar { height: 8px; background: #eef1f5; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .bar > i { display: block; height: 100%; width: 0; background: var(--primary); transition: width .3s; }
+    .dl { display: inline-block; margin: 10px 8px 0 0; padding: 7px 14px; font-size: 13px;
+          font-weight: 600; color: var(--primary); border: 1px solid var(--primary);
+          border-radius: 8px; text-decoration: none; }
+    .dl:hover { background: #eff4ff; }
+    #reportView { border-top: 1px dashed var(--border); margin-top: 14px; padding-top: 14px; }
+    #reportView:empty::after { content: "（报告生成后显示在这里）"; color: var(--muted); font-size: 13px; }
+    #reportView h1 { font-size: 22px; } #reportView h2 { font-size: 18px; margin-top: 20px; }
+    #reportView table { border-collapse: collapse; } #reportView td, #reportView th { border:1px solid var(--border); padding:6px 10px; }
+    ul.hist { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+    ul.hist li { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+                 margin-bottom: 8px; cursor: pointer; font-size: 13px; display: flex;
+                 justify-content: space-between; gap: 10px; }
+    ul.hist li:hover { border-color: var(--primary); background: #f8faff; }
+    ul.hist .meta { color: var(--muted); white-space: nowrap; }
+    .pill { font-size: 11px; padding: 1px 8px; border-radius: 999px; }
+    .pill.done { background: #dcfce7; color: var(--ok); }
+    .pill.pending, .pill.processing { background: #fef9c3; color: #a16207; }
+    .pill.failed { background: #fee2e2; color: var(--err); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>投研采集与分析</h1>
+    <p>见微数据研报采集 → 自动向量化入库 → 按行业生成分析报告</p>
+  </header>
+
+  <div class="wrap">
+    <!-- 采集 -->
+    <section class="card">
+      <h2><span class="tag">1</span> 采集研报</h2>
+      <label>标题关键词</label>
+      <input id="c_title" placeholder="如：有色金属" />
+      <label>正文关键词（可选，全文检索）</label>
+      <input id="c_text" placeholder="如：稀土 / 铜价" />
+      <div class="row">
+        <div>
+          <label>行业标签 (industry)</label>
+          <input id="c_industry" placeholder="如：有色金属" />
+        </div>
+        <div>
+          <label>最大篇数</label>
+          <input id="c_max" type="number" min="1" value="3" />
+        </div>
+      </div>
+      <button id="c_btn" onclick="startCollect()">开始采集</button>
+      <div class="bar"><i id="c_bar"></i></div>
+      <div class="status" id="c_status"></div>
+    </section>
+
+    <!-- 分析 -->
+    <section class="card">
+      <h2><span class="tag">2</span> 生成分析报告</h2>
+      <label>行业标签 (industry)</label>
+      <input id="a_industry" placeholder="需与已入库研报的 industry 一致" />
+      <p style="font-size:12px;color:var(--muted);margin:6px 0 0;">
+        提示：按 industry 召回知识库内容，请与采集时填写的行业标签保持一致。
+      </p>
+      <button id="a_btn" onclick="startAnalyze()">生成报告</button>
+      <div class="status" id="a_status"></div>
+    </section>
+
+    <!-- 报告 -->
+    <section class="card full">
+      <h2><span class="tag">3</span> 报告内容
+        <span id="dlbox"></span>
+      </h2>
+      <div id="reportView"></div>
+    </section>
+
+    <!-- 历史 -->
+    <section class="card full">
+      <h2><span class="tag">4</span> 历史报告</h2>
+      <ul class="hist" id="reportList"></ul>
+    </section>
+  </div>
+
+  <script src="/ui/vendor/marked.min.js"></script>
+  <script>
+    const API = "/api/v1";
+    const API_KEY = "";  // 后端若启用 API_KEY，请在此填入
+
+    function headers() {
+      const h = { "Content-Type": "application/json" };
+      if (API_KEY) h["X-API-Key"] = API_KEY;
+      return h;
+    }
+    const $ = (id) => document.getElementById(id);
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    // ---------- 采集 ----------
+    async function startCollect() {
+      const btn = $("c_btn"), st = $("c_status"), bar = $("c_bar");
+      const body = {
+        title_include: $("c_title").value.trim(),
+        text_include: $("c_text").value.trim(),
+        industry: $("c_industry").value.trim(),
+        max_items: parseInt($("c_max").value || "3", 10),
+      };
+      btn.disabled = true; st.className = "status"; st.textContent = "正在发起采集任务…"; bar.style.width = "0";
+      try {
+        const r = await fetch(`${API}/collect/yanbaocool/jobs`, {
+          method: "POST", headers: headers(), body: JSON.stringify(body),
+        });
+        if (!r.ok) throw new Error((await r.json()).detail || r.status);
+        const job = await r.json();
+        await pollCollect(job.job_id);
+      } catch (e) {
+        st.className = "status err"; st.textContent = "采集失败：" + e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function pollCollect(jobId) {
+      const st = $("c_status"), bar = $("c_bar");
+      while (true) {
+        await sleep(1500);
+        const r = await fetch(`${API}/collect/yanbaocool/jobs/${jobId}`, { headers: headers() });
+        if (!r.ok) throw new Error("查询任务失败");
+        const j = await r.json();
+        const total = j.total || 0;
+        if (total > 0) bar.style.width = Math.min(100, (j.attempted / total) * 100) + "%";
+        if (j.status === "running") {
+          st.className = "status";
+          st.textContent = `命中 ${j.matched} 篇，计划采集 ${total} 篇 ｜ 已处理 ${j.attempted}/${total}`
+            + (j.current_title ? `，当前：${j.current_title}` : "…");
+        } else if (j.status === "done") {
+          bar.style.width = "100%";
+          st.className = "status ok";
+          st.textContent = `采集完成：入库 ${j.ingested}，跳过 ${j.skipped}，失败 ${j.failures.length}（命中 ${j.matched}）`;
+          return;
+        } else {
+          st.className = "status err";
+          st.textContent = "采集失败：" + (j.error || "未知错误");
+          return;
+        }
+      }
+    }
+
+    // ---------- 分析 ----------
+    async function startAnalyze() {
+      const btn = $("a_btn"), st = $("a_status");
+      const industry = $("a_industry").value.trim();
+      if (!industry) { st.className = "status err"; st.textContent = "请填写行业标签"; return; }
+      btn.disabled = true; st.className = "status"; st.textContent = "正在发起报告生成…";
+      try {
+        const r = await fetch(`${API}/reports`, {
+          method: "POST", headers: headers(),
+          body: JSON.stringify({ industry, time_window: "", template: "brief" }),
+        });
+        if (!r.ok) throw new Error((await r.json()).detail || r.status);
+        const { report_id } = await r.json();
+        await pollReport(report_id);
+      } catch (e) {
+        st.className = "status err"; st.textContent = "生成失败：" + e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function pollReport(id) {
+      const st = $("a_status");
+      while (true) {
+        await sleep(2000);
+        const r = await fetch(`${API}/reports/${id}`, { headers: headers() });
+        if (!r.ok) throw new Error("查询报告失败");
+        const rep = await r.json();
+        if (rep.status === "pending" || rep.status === "processing") {
+          st.className = "status"; st.textContent = "报告生成中（检索 + 多段生成）…";
+        } else if (rep.status === "done") {
+          st.className = "status ok"; st.textContent = "报告已生成。";
+          renderReport(rep);
+          loadHistory();
+          return;
+        } else {
+          st.className = "status err"; st.textContent = "生成失败：" + (rep.error || "未知错误");
+          return;
+        }
+      }
+    }
+
+    function renderReport(rep) {
+      $("reportView").innerHTML = window.marked ? marked.parse(rep.content || "") : (rep.content || "");
+      $("dlbox").innerHTML =
+        `<a class="dl" href="${API}/reports/${rep.id}/export?format=md" target="_blank">下载 Markdown</a>`
+      + `<a class="dl" href="${API}/reports/${rep.id}/export?format=docx" target="_blank">下载 docx</a>`;
+    }
+
+    // ---------- 历史 ----------
+    async function loadHistory() {
+      const ul = $("reportList");
+      try {
+        const r = await fetch(`${API}/reports`, { headers: headers() });
+        if (!r.ok) throw new Error();
+        const list = await r.json();
+        if (!list.length) { ul.innerHTML = '<li class="meta">暂无历史报告</li>'; return; }
+        ul.innerHTML = list.map((it) => `
+          <li onclick="openReport(${it.id})">
+            <span>#${it.id} ｜ ${it.industry || "(未填)"} ｜ ${it.template_type}
+              <span class="pill ${it.status}">${it.status}</span></span>
+            <span class="meta">${(it.created_at || "").replace("T", " ").slice(0, 19)}</span>
+          </li>`).join("");
+      } catch { ul.innerHTML = '<li class="meta err">历史加载失败</li>'; }
+    }
+
+    async function openReport(id) {
+      const r = await fetch(`${API}/reports/${id}`, { headers: headers() });
+      if (!r.ok) return;
+      const rep = await r.json();
+      if (rep.status === "done") {
+        renderReport(rep);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        $("a_status").className = "status"; $("a_status").textContent = `报告 #${id} 状态：${rep.status}`;
+      }
+    }
+
+    loadHistory();
+  </script>
+</body>
+</html>
