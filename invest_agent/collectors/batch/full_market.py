@@ -16,6 +16,7 @@ from invest_agent.config import Settings, get_settings
 from invest_agent.logging_config import get_logger
 from invest_agent.storage.database import session_scope
 from invest_agent.storage.repositories_market import (
+    DailyPriceRepository,
     FinancialRepository,
     InstrumentRepository,
 )
@@ -129,6 +130,30 @@ class FullMarketCollector:
         with session_scope() as s:
             return FinancialRepository(s).latest_report_date(code)
 
+    def _tdx_is_current(self, code: str) -> bool:
+        """通达信源跳过判断：DB 最新交易日 == .day 最新交易日 则视为已最新。
+
+        除权除息必发生在某交易日，那天本身即新日期 → 不会被跳过 → 照常全量重算，
+        故前复权正确性不受影响。
+        """
+        if not (self.settings.tdx_enabled and self.settings.tdx_skip_if_current):
+            return False
+        import os
+
+        from invest_agent.collectors.tdx import reader
+
+        path = reader.day_path(self.settings.tdx_path, code)
+        if not os.path.isfile(path):
+            return False
+        day_latest = reader.latest_day_date(path)
+        if not day_latest:
+            return False
+        # 指数落库用小写全代码（如 sh000300），个股用原始 code（如 600000）
+        db_code = code.lower() if code[:2].lower() in ("sh", "sz", "bj") else code
+        with session_scope() as s:
+            db_latest = DailyPriceRepository(s).latest_date(db_code)
+        return bool(db_latest) and db_latest == day_latest
+
     def run(
         self,
         kinds: tuple[str, ...] = _KINDS,
@@ -194,15 +219,18 @@ class FullMarketCollector:
                                 stats.ok += 1
                                 time.sleep(self.settings.crawler_rate_limit_seconds)
                         elif kind == "prices":
-                            # 通达信源：全量重算+窗口落库（用 tdx_store_days，days=None）；
-                            # akshare 源：按 lookback 增量
-                            price_days = (
-                                None if self.settings.tdx_enabled
-                                else self.settings.batch_price_lookback_days
-                            )
-                            price.collect(code, days=price_days)
-                            stats.ok += 1
-                            time.sleep(self.settings.batch_market_sleep_seconds)
+                            if self._tdx_is_current(code):
+                                stats.skipped += 1  # 已是最新交易日，跳过全量重算
+                            else:
+                                # 通达信源：全量重算+窗口落库（days=None 用 tdx_store_days）；
+                                # akshare 源：按 lookback 增量
+                                price_days = (
+                                    None if self.settings.tdx_enabled
+                                    else self.settings.batch_price_lookback_days
+                                )
+                                price.collect(code, days=price_days)
+                                stats.ok += 1
+                                time.sleep(self.settings.batch_market_sleep_seconds)
                         elif kind == "capital":
                             cap.collect(code, include_north=False)
                             stats.ok += 1
@@ -222,8 +250,11 @@ class FullMarketCollector:
                 for ic in index_codes:
                     stats.current_code = ic
                     try:
-                        price.collect(ic)
-                        stats.ok += 1
+                        if self._tdx_is_current(ic):
+                            stats.skipped += 1
+                        else:
+                            price.collect(ic)
+                            stats.ok += 1
                     except Exception as exc:  # noqa: BLE001
                         stats.failed += 1
                         stats.failures.append({"code": ic, "kind": "prices", "error": str(exc)})

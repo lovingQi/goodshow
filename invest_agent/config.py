@@ -119,6 +119,7 @@ class Settings(BaseSettings):
     tdx_gbbq_path: str = ""                           # gbbq 文件路径（空=默认 {tdx_path}/T0002/hq_cache/gbbq）
     tdx_index_list: str = "sh999999,sh000300,sz399001"  # 纳入的指数（tdx 代码，逗号分隔）
     tdx_store_days: int = 600                         # 每只写入 DailyPrice 的最近交易日窗口数
+    tdx_skip_if_current: bool = True                  # 批处理：DB 最新交易日==.day 最新交易日 则跳过该票
 
     # ---- 预警 / 盯盘 ----
     scheduler_alert_enabled: bool = False            # 开启后周期评估自选股预警规则

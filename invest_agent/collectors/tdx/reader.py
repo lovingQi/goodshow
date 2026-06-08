@@ -78,6 +78,18 @@ def read_day_file(path: str, code: str) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["date", "code", "open", "high", "low", "close", "vol", "amount"])
 
 
+def latest_day_date(path: str) -> str:
+    """只读 .day 文件最后一条记录，廉价获取最新交易日（'YYYYMMDD'）。"""
+    size = os.path.getsize(path)
+    if size < 32:
+        return ""
+    with open(path, "rb") as f:
+        f.seek(size - 32)
+        rec = f.read(32)
+    a = unpack("IIIIIfII", rec)
+    return str(a[0])
+
+
 def historyfinancialreader(filepath: str) -> pd.DataFrame:
     """读取解析通达信专业财务 gpcw*.dat（原样移植自 func.py）。
 

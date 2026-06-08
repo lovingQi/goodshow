@@ -146,6 +146,15 @@ class DailyPriceRepository(_UpsertRepo):
     model = DailyPrice
     key_fields = ("instrument_code", "trade_date")
 
+    def latest_date(self, code: str) -> str | None:
+        """该标的已落库的最新交易日（yyyymmdd），无则 None。"""
+        return self.session.scalars(
+            select(DailyPrice.trade_date)
+            .where(DailyPrice.instrument_code == code)
+            .order_by(DailyPrice.trade_date.desc())
+            .limit(1)
+        ).first()
+
     def range(self, code: str, limit: int = 250) -> list[DailyPrice]:
         stmt = (
             select(DailyPrice)

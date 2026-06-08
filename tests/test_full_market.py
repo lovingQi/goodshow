@@ -142,6 +142,46 @@ def test_resolve_universe_triggers_refresh(temp_db, monkeypatch):
     assert set(codes) == {"600519", "000001", "300750"}
 
 
+def test_tdx_skip_if_current(temp_db, monkeypatch):
+    """通达信源：DB 最新交易日 == .day 最新交易日 → 跳过；落后则采集。"""
+    from invest_agent.collectors import price_source
+    from invest_agent.collectors.tdx import reader as tdx_reader
+    from invest_agent.config import get_settings
+    from invest_agent.storage.repositories_market import DailyPriceRepository
+
+    s = get_settings()
+    monkeypatch.setattr(s, "tdx_enabled", True)
+    monkeypatch.setattr(s, "tdx_skip_if_current", True)
+    monkeypatch.setattr(s, "tdx_index_list", "")  # 本测试不涉指数
+    monkeypatch.setattr(FullMarketCollector, "_refresh_universe", lambda self: 0)
+    monkeypatch.setattr("time.sleep", lambda *a, **k: None)
+
+    _seed_instruments(["600000", "000001"])
+    with session_scope() as sess:
+        DailyPriceRepository(sess).upsert_many([
+            {"instrument_code": "600000", "trade_date": "20260605", "close": 9.0},
+            {"instrument_code": "000001", "trade_date": "20260601", "close": 10.0},
+        ])
+
+    monkeypatch.setattr(tdx_reader, "day_path", lambda tdx, code: f"/fake/{code}.day")
+    monkeypatch.setattr(tdx_reader, "latest_day_date", lambda path: "20260605")
+    monkeypatch.setattr("os.path.isfile", lambda p: True)
+
+    collected: list[str] = []
+
+    class StubPrice:
+        def collect(self, code, days=None):
+            collected.append(code)
+
+    monkeypatch.setattr(price_source, "get_price_collector", lambda settings=None: StubPrice())
+
+    result = FullMarketCollector().run(kinds=("prices",))
+    assert collected == ["000001"]       # 600000 已最新被跳过
+    assert result["skipped"] == 1
+    assert result["ok"] == 1
+    assert result["failed"] == 0
+
+
 def test_north_collected_once(temp_db, monkeypatch):
     rec: dict = {}
     _install_stubs(monkeypatch, rec)
