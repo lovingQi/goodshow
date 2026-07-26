@@ -201,6 +201,12 @@ createApp({
                 form: { name: "", scope_type: "watchlist", scope_key: "", rule_type: "temp_jump", channel: "log" },
                 status: "", cls: "" },
       ops: { tasks: [], busy: false },
+      kimi: {
+        tyc: { keyword: "", discoverQ: "", apiCallName: "", company: "", ingest: false, industry: "", busy: false, status: "", cls: "", text: "" },
+        fin: { code: "", param: "", category: "profitability", start: "", end: "", busy: false, status: "", cls: "", text: "" },
+        rt: { ticker: "", type: "realtime_price", busy: false, status: "", cls: "", text: "" },
+        quota: { count: 0, limit: 0, remaining: 0 },
+      },
       _codeTimer: null,
     };
   },
@@ -235,7 +241,7 @@ createApp({
     activeView(v) {
       if (v === "market") { if (!this.radar) this.loadRadar(); this.loadMorning(); }
       if (v === "watch") { this.loadWatch(); this.loadAlerts(); this.loadHoldings(); this.loadRules(); }
-      if (v === "collect") this.loadOps();
+      if (v === "collect") { this.loadOps(); this.loadQuota(); }
     },
   },
   methods: {
@@ -411,6 +417,61 @@ createApp({
       } finally {
         c.busy = false;
       }
+    },
+
+    /* ---- Kimi 会员数据库 ---- */
+    async loadQuota() {
+      try { this.kimi.quota = await this.api("/collect/kimi/quota"); } catch (e) {}
+    },
+    _kimiText(res) {
+      let t = res.text || "";
+      if (res.files && res.files.length) t += "\n\n[CSV 落盘] " + res.files.join("\n");
+      if (res.ingested) t += "\n\n[已灌入知识库] document_id=" + res.ingested.document_id + " chunks=" + res.ingested.chunk_count;
+      return t;
+    },
+    async _kimiRun(box, fn) {
+      box.busy = true; box.cls = ""; box.status = "调用中…"; box.text = "";
+      try {
+        const res = await fn();
+        box.text = this._kimiText(res);
+        box.cls = "ok"; box.status = "完成";
+      } catch (e) {
+        box.cls = "err"; box.status = "失败：" + e.message;
+      } finally {
+        box.busy = false;
+        this.loadQuota();
+      }
+    },
+    async kimiTycSearch() {
+      const t = this.kimi.tyc;
+      if (!t.keyword.trim()) { t.cls = "err"; t.status = "请填写公司关键词"; return; }
+      await this._kimiRun(t, () => this.api(`/collect/kimi/tianyancha/search?keyword=${encodeURIComponent(t.keyword.trim())}`, { method: "POST" }));
+    },
+    async kimiTycDiscover() {
+      const t = this.kimi.tyc;
+      if (!t.discoverQ.trim()) { t.cls = "err"; t.status = "请填写接口发现关键词"; return; }
+      await this._kimiRun(t, () => this.api(`/collect/kimi/tianyancha/discover?query=${encodeURIComponent(t.discoverQ.trim())}`, { method: "POST" }));
+    },
+    async kimiTycFetch() {
+      const t = this.kimi.tyc;
+      if (!t.apiCallName.trim() || !t.company.trim()) { t.cls = "err"; t.status = "需填写 api_call_name 与公司全称"; return; }
+      const qs = `api_call_name=${encodeURIComponent(t.apiCallName.trim())}&company=${encodeURIComponent(t.company.trim())}&ingest=${t.ingest}&industry=${encodeURIComponent(t.industry.trim())}`;
+      await this._kimiRun(t, () => this.api(`/collect/kimi/tianyancha/fetch?${qs}`, { method: "POST" }));
+    },
+    async kimiFinance(api) {
+      const f = this.kimi.fin;
+      if (!f.code.trim()) { f.cls = "err"; f.status = "请填写股票代码"; return; }
+      let qs = `codes=${encodeURIComponent(f.code.trim())}`;
+      if (f.param.trim()) qs += `&financial_parameter=${encodeURIComponent(f.param.trim())}`;
+      if (f.category) qs += `&category=${encodeURIComponent(f.category)}`;
+      if (f.start.trim()) qs += `&start_date=${encodeURIComponent(f.start.trim())}`;
+      if (f.end.trim()) qs += `&end_date=${encodeURIComponent(f.end.trim())}`;
+      await this._kimiRun(f, () => this.api(`/collect/kimi/finance/${api}?${qs}`, { method: "POST" }));
+    },
+    async kimiRealtime() {
+      const r = this.kimi.rt;
+      if (!r.ticker.trim()) { r.cls = "err"; r.status = "请填写 ticker（带后缀，如 600519.SH）"; return; }
+      await this._kimiRun(r, () => this.api(`/collect/kimi/stock?ticker=${encodeURIComponent(r.ticker.trim())}&type=${r.type}`, { method: "POST" }));
     },
 
     /* ---- 一键采集全A（每日增量） ---- */

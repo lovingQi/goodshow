@@ -8,6 +8,7 @@ from invest_agent.api.v1.endpoints import (
     collect,
     collect_batch,
     collect_jianwei,
+    collect_kimi,
     documents,
     faces,
     health,
@@ -28,6 +29,7 @@ api_router.include_router(reports.router, tags=["reports"])
 api_router.include_router(collect.router, tags=["collect"])
 api_router.include_router(collect_batch.router, tags=["collect-batch"])
 api_router.include_router(collect_jianwei.router, tags=["collect-jianwei"])
+api_router.include_router(collect_kimi.router, tags=["collect-kimi"])
 api_router.include_router(instruments.router, tags=["instruments"])
 api_router.include_router(industries.router, tags=["industries"])
 api_router.include_router(faces.router, tags=["faces"])

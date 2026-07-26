@@ -29,6 +29,7 @@
         <label class="mini">API Key（如后端启用）</label>
         <input class="in sm" v-model="apiKey" @change="saveKey" placeholder="留空=免鉴权" />
         <div class="muted xs" style="margin-top:8px">{{ healthText }}</div>
+        <div class="muted xs" v-if="kimi.quota.limit" style="margin-top:4px">Kimi 额度：{{ kimi.quota.count }}/{{ kimi.quota.limit }}</div>
       </div>
     </aside>
 
@@ -497,6 +498,97 @@
           <button class="ghost" :disabled="yb.busy" @click="collectYanbao">开始采集</button>
           <div class="bar" v-show="yb.busy"><i :style="{width: yb.pct+'%'}"></i></div>
           <div :class="['status', yb.cls]">{{ yb.status }}</div>
+        </div>
+
+        <div class="card">
+          <h2>天眼查工商（Kimi 会员数据库）</h2>
+          <p class="muted xs">用 Kimi 会员额度查企业工商 / 股东 / 司法风险等；勾选「灌入知识库」可入 RAG 供基本面报告召回。</p>
+          <div class="grid2">
+            <div>
+              <label>① 不知全称？先搜公司</label>
+              <input class="in" v-model="kimi.tyc.keyword" placeholder="如 比亚迪" />
+              <button class="ghost sm" :disabled="kimi.tyc.busy" @click="kimiTycSearch">搜公司全称</button>
+            </div>
+            <div>
+              <label>② 发现可用接口</label>
+              <input class="in" v-model="kimi.tyc.discoverQ" placeholder="如 股东信息,司法风险" />
+              <button class="ghost sm" :disabled="kimi.tyc.busy" @click="kimiTycDiscover">发现接口</button>
+            </div>
+          </div>
+          <label>③ 取数：接口名（api_call_name）</label>
+          <input class="in" v-model="kimi.tyc.apiCallName" placeholder="如 tianyancha_get_base_info（来自②）" />
+          <label>公司全称</label>
+          <input class="in" v-model="kimi.tyc.company" placeholder="如 比亚迪股份有限公司" />
+          <label class="mini"><input type="checkbox" v-model="kimi.tyc.ingest" /> 灌入知识库（RAG）</label>
+          <input class="in" v-if="kimi.tyc.ingest" v-model="kimi.tyc.industry" placeholder="行业标签（可选）" />
+          <button class="ghost" :disabled="kimi.tyc.busy" @click="kimiTycFetch">取数</button>
+          <div :class="['status', kimi.tyc.cls]">{{ kimi.tyc.status }}</div>
+          <pre class="pre" v-if="kimi.tyc.text">{{ kimi.tyc.text }}</pre>
+        </div>
+
+        <div class="card">
+          <h2>股票 / 财务补充（Kimi 会员数据库）</h2>
+          <p class="muted xs">stock_finance_data 透传，作见微基本面的补充 / 降级源；A 股裸码会自动补交易所后缀。</p>
+          <div class="grid2">
+            <div>
+              <label>股票代码（逗号分隔，最多 3）</label>
+              <input class="in" v-model="kimi.fin.code" placeholder="如 600519 或 600519,000001" />
+            </div>
+            <div>
+              <label>报告期（报表/指标用）</label>
+              <input class="in" v-model="kimi.fin.param" placeholder="如 20241231" />
+            </div>
+            <div>
+              <label>财务指标类别（指标用）</label>
+              <select class="in" v-model="kimi.fin.category">
+                <option value="profitability">盈利能力</option>
+                <option value="growth">成长能力</option>
+                <option value="liquidity">短期偿债</option>
+                <option value="capital_structure">资本结构</option>
+                <option value="efficiency">营运效率</option>
+                <option value="cash_coverage">现金覆盖</option>
+              </select>
+            </div>
+            <div>
+              <label>起止日期（行情/公告用）</label>
+              <div class="btns">
+                <input class="in" v-model="kimi.fin.start" placeholder="2025-01-01" />
+                <input class="in" v-model="kimi.fin.end" placeholder="2025-03-31" />
+              </div>
+            </div>
+          </div>
+          <div class="btns">
+            <button class="ghost" :disabled="kimi.fin.busy" @click="kimiFinance('stock-info')">公司信息</button>
+            <button class="ghost" :disabled="kimi.fin.busy" @click="kimiFinance('financials')">三大报表</button>
+            <button class="ghost" :disabled="kimi.fin.busy" @click="kimiFinance('index')">财务指标</button>
+            <button class="ghost" :disabled="kimi.fin.busy" @click="kimiFinance('holder')">股东</button>
+            <button class="ghost" :disabled="kimi.fin.busy" @click="kimiFinance('announcement')">公告</button>
+            <button class="ghost" :disabled="kimi.fin.busy" @click="kimiFinance('price')">历史行情</button>
+          </div>
+          <div :class="['status', kimi.fin.cls]">{{ kimi.fin.status }}</div>
+          <pre class="pre" v-if="kimi.fin.text">{{ kimi.fin.text }}</pre>
+        </div>
+
+        <div class="card">
+          <h2>实时行情 / 技术指标（Kimi 会员数据库）</h2>
+          <div class="grid2">
+            <div>
+              <label>ticker（带后缀，最多 3）</label>
+              <input class="in" v-model="kimi.rt.ticker" placeholder="如 600519.SH 或 000001.SZ,0700.HK" />
+            </div>
+            <div>
+              <label>类型</label>
+              <select class="in" v-model="kimi.rt.type">
+                <option value="realtime_price">实时价格</option>
+                <option value="realtime_tech">实时技术指标（仅 A 股）</option>
+                <option value="open_summary">开盘摘要</option>
+                <option value="close_summary">收盘摘要</option>
+              </select>
+            </div>
+          </div>
+          <button class="ghost" :disabled="kimi.rt.busy" @click="kimiRealtime">查询</button>
+          <div :class="['status', kimi.rt.cls]">{{ kimi.rt.status }}</div>
+          <pre class="pre" v-if="kimi.rt.text">{{ kimi.rt.text }}</pre>
         </div>
 
         <div class="card">

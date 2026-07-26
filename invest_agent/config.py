@@ -4,6 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 项目根目录（goodshow/），用于把相对路径锚定到固定位置
@@ -32,7 +33,9 @@ class Settings(BaseSettings):
     embedding_dim: int = 1024
 
     # ---- 向量库 ----
-    milvus_uri: str = "./data/milvus_lite.db"
+    # 注意：环境键用 MILVUS_LITE_URI 而非 MILVUS_URI —— pymilvus 3.x 会在 import 期
+    # 自动读取 .env 的 MILVUS_URI 并按远程地址校验，Lite 本地 .db 路径会导致其崩溃。
+    milvus_uri: str = Field("./data/milvus_lite.db", validation_alias="MILVUS_LITE_URI")
     milvus_collection: str = "invest_chunks"
 
     # ---- 关系库 ----
@@ -71,6 +74,18 @@ class Settings(BaseSettings):
     jianwei_event_order: str = "heat"             # 排序：heat=事件热度
     jianwei_event_page_size: int = 20             # 每页条数
     jianwei_event_max_pages: int = 5              # 每次采集翻页上限（约 100 事件）
+
+    # ---- Kimi Datasource（会员专业数据库：stock_finance_data / tianyancha 等）----
+    # 通过 Kimi Code OAuth 凭证直连 datasource 工具端点，用会员额度调用（无需各数据商账号）。
+    kimi_datasource_enabled: bool = False
+    kimi_datasource_api_url: str = "https://api.kimi.com/coding/v1/tools"
+    kimi_oauth_host: str = "https://auth.kimi.com"
+    kimi_client_id: str = "17e5f671-d194-4dfb-9706-5516cb48c098"
+    kimi_datasource_version: str = "3.0.0"
+    kimi_credential_path: str = "./data/.kimi_credentials.json"
+    kimi_request_timeout_seconds: float = 30.0
+    kimi_monthly_call_limit: int = 5000          # 会员档位月度调用额度（Allegretto=5000）
+    kimi_quota_path: str = "./data/.kimi_quota.json"  # 本地月度调用计数
 
     # ---- 资金面（akshare）----
     akshare_enabled: bool = True
@@ -162,6 +177,14 @@ class Settings(BaseSettings):
     @property
     def token_cache_path_resolved(self) -> str:
         return self._resolve(self.token_cache_path)
+
+    @property
+    def kimi_credential_path_resolved(self) -> str:
+        return self._resolve(self.kimi_credential_path)
+
+    @property
+    def kimi_quota_path_resolved(self) -> str:
+        return self._resolve(self.kimi_quota_path)
 
     @property
     def db_dsn_resolved(self) -> str:

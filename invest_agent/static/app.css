@@ -259,3 +259,6 @@ select.in { background: #fff; }
 .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
 .cmp-col { max-height: 70vh; overflow-y: auto; }
 @media (max-width: 920px) { .cmp { grid-template-columns: 1fr; } }
+.pre { margin-top: 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid #e5e7eb;
+  border-radius: 8px; font-size: 12px; line-height: 1.5; color: #374151;
+  white-space: pre-wrap; word-break: break-word; max-height: 340px; overflow-y: auto; }
